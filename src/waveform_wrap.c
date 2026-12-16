@@ -5,6 +5,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/stat.h>
 #include <unistd.h>
 
 static void waveform_abs(const char *cand, char *dst, size_t cap)
@@ -65,39 +66,37 @@ int waveform_render(const char *audio_in, const char *out_mp4, int mute,
     sh_quote(qin, sizeof(qin), audio_in);
     sh_quote(qout, sizeof(qout), out_mp4);
 
-    char tmpdir[128];
-    snprintf(tmpdir, sizeof(tmpdir), "/dev/shm/gram_wf_%ld", (long)getpid());
-
-    printf("=== gram waveform (1920x1080@25 synthetic phonograph -> %s) ===\n", out_mp4);
+    printf("=== gram waveform (1920x1080@25 streaming pipe -> %s) ===\n", out_mp4);
     fflush(stdout);
 
     char cmd[6144];
     if (mute) {
         snprintf(cmd, sizeof(cmd),
-                 "mkdir -p '%s' && "
-                 "ffmpeg -v error -y -i %s -ar 48000 -ac 2 -sample_fmt s32 '%s/in.flac' && "
-                 "(cd '%s' && %s '%s/in.flac') && "
-                 "ffmpeg -v error -y -r 25 -i '%s/waveform_%%06d.png' -an "
-                 "-c:v libx264 -crf 19 -preset faster -pix_fmt yuv420p "
+                 "ffmpeg -v error -i %s -ar 48000 -ac 2 -f s32le - "
+                 "| %s --raw2 - "
+                 "| ffmpeg -v error -y "
+                 "-f rawvideo -pix_fmt gray -s 1920x2 -r 25 -i - -an "
+                 "-vf 'scale=1920:1080:flags=neighbor,format=yuv420p' "
+                 "-c:v libx264 -preset ultrafast -crf 24 "
+                 "-x264-params 'keyint=1:scenecut=0:bframes=0:no-deblock=1:aq-mode=0:no-mbtree=1:rc-lookahead=0' "
                  "-movflags +faststart %s",
-                 tmpdir, qin, tmpdir, tmpdir, qbin, tmpdir, tmpdir, qout);
+                 qin, qbin, qout);
     } else {
         snprintf(cmd, sizeof(cmd),
-                 "mkdir -p '%s' && "
-                 "ffmpeg -v error -y -i %s -ar 48000 -ac 2 -sample_fmt s32 '%s/in.flac' && "
-                 "(cd '%s' && %s '%s/in.flac') && "
-                 "ffmpeg -v error -y -r 25 -i '%s/waveform_%%06d.png' -i %s "
-                 "-c:v libx264 -crf 19 -preset faster -pix_fmt yuv420p "
+                 "ffmpeg -v error -i %s -ar 48000 -ac 2 -f s32le - "
+                 "| %s --raw2 - "
+                 "| ffmpeg -v error -y "
+                 "-f rawvideo -pix_fmt gray -s 1920x2 -r 25 -i - -i %s "
+                 "-vf 'scale=1920:1080:flags=neighbor,format=yuv420p' "
+                 "-c:v libx264 -preset ultrafast -crf 24 "
+                 "-x264-params 'keyint=1:scenecut=0:bframes=0:no-deblock=1:aq-mode=0:no-mbtree=1:rc-lookahead=0' "
                  "-c:a aac -b:a 192k -shortest -movflags +faststart %s",
-                 tmpdir, qin, tmpdir, tmpdir, qbin, tmpdir, tmpdir, qin, qout);
+                 qin, qbin, qin, qout);
     }
 
     int rc = system(cmd);
-    char rmcmd[256];
-    snprintf(rmcmd, sizeof(rmcmd), "rm -rf '%s'", tmpdir);
-    (void)system(rmcmd);
-
-    if (rc != 0) {
+    struct stat st_out;
+    if (rc != 0 || stat(out_mp4, &st_out) != 0 || st_out.st_size < 1024) {
         fprintf(stderr, "gram waveform: render failed (check %s)\n", wfbin);
         return 1;
     }
