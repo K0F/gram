@@ -1,6 +1,7 @@
 #include "render.h"
 
 #include "analysis.h"
+#include "edl.h"
 #include "flags.h"
 #include "util.h"
 
@@ -156,52 +157,32 @@ static void tempo_filter(char *filt, size_t n, float factor)
     snprintf(p, left, "atempo=%.6g", factor);
 }
 
-/* parse a single EDL token like "in10out50 at2 input.mp3" */
+static void track_spec_from_edl(const EdlItem *it, TrackSpec *spec)
+{
+    memset(spec, 0, sizeof(*spec));
+    spec->vol = it->has_vol ? powf(10.0f, (float)it->vol_db / 20.0f) : 1.0f;
+    spec->in_sec = (float)it->in_sec;
+    spec->out_sec = (float)it->out_sec;
+    spec->at_sec = (float)it->at_sec;
+    spec->fin_sec = (float)it->fin_sec;
+    spec->fout_sec = (float)it->fout_sec;
+    spec->has_in = it->has_in;
+    spec->has_out = it->has_out;
+    spec->has_at = it->has_at;
+    spec->has_fin = it->has_fin;
+    spec->has_fout = it->has_fout;
+    snprintf(spec->filepath, sizeof(spec->filepath), "%s", it->path);
+}
+
+/* parse a single EDL token like "in10 out50 at2 v-6 input.mp3" */
 void parse_track_spec(const char *str, TrackSpec *spec)
 {
-    memset(spec, 0, sizeof(TrackSpec));
-    spec->vol = 1.0f;
-    char buffer[2048];
-    strncpy(buffer, str, sizeof(buffer));
-    buffer[sizeof(buffer) - 1] = '\0';
-
-    char *p = buffer;
-    while (*p) {
-        while (*p && isspace((unsigned char)*p)) p++;
-        if (!*p) break;
-
-        if (strncmp(p, "fin", 3) == 0 && (isdigit((unsigned char)p[3]) || p[3] == '.')) {
-            spec->fin_sec = atof(p + 3);
-            spec->has_fin = 1;
-            while (*p && !isspace((unsigned char)*p)) p++;
-        } else if (strncmp(p, "fout", 4) == 0 && (isdigit((unsigned char)p[4]) || p[4] == '.')) {
-            spec->fout_sec = atof(p + 4);
-            spec->has_fout = 1;
-            while (*p && !isspace((unsigned char)*p)) p++;
-        } else if (strncmp(p, "in", 2) == 0 && (isdigit((unsigned char)p[2]) || p[2] == '.')) {
-            spec->in_sec = atof(p + 2);
-            spec->has_in = 1;
-            while (*p && !isspace((unsigned char)*p)) p++;
-        } else if (strncmp(p, "out", 3) == 0 && (isdigit((unsigned char)p[3]) || p[3] == '.')) {
-            spec->out_sec = atof(p + 3);
-            spec->has_out = 1;
-            while (*p && !isspace((unsigned char)*p)) p++;
-        } else if (strncmp(p, "at", 2) == 0 && (isdigit((unsigned char)p[2]) || p[2] == '.')) {
-            spec->at_sec = atof(p + 2);
-            spec->has_at = 1;
-            while (*p && !isspace((unsigned char)*p)) p++;
-        } else if (p[0] == 'v' && (isdigit((unsigned char)p[1]) || p[1] == '-' || p[1] == '.')) {
-            spec->vol = powf(10.0f, atof(p + 1) / 20.0f);
-            while (*p && !isspace((unsigned char)*p)) p++;
-        } else {
-            strncpy(spec->filepath, p, sizeof(spec->filepath));
-            spec->filepath[sizeof(spec->filepath) - 1] = '\0';
-            size_t len = strlen(spec->filepath);
-            while (len > 0 && (spec->filepath[len-1] == '\n' || spec->filepath[len-1] == '\r' || isspace((unsigned char)spec->filepath[len-1]))) {
-                spec->filepath[--len] = '\0';
-            }
-            break;
-        }
+    EdlItem it;
+    if (edl_parse_item(str, &it)) {
+        track_spec_from_edl(&it, spec);
+    } else {
+        memset(spec, 0, sizeof(*spec));
+        spec->vol = 1.0f;
     }
 }
 
@@ -526,15 +507,16 @@ int render_edl(const char *edl_src, const char *out_file, const RenderOpts *opts
     TrackSpec tracks[MAX_TRACKS];
     int track_count = 0;
 
-    char *token = strtok(edl_str, ",");
-    while (token != NULL && track_count < MAX_TRACKS) {
-        parse_track_spec(token, &tracks[track_count]);
-        track_count++;
-        token = strtok(NULL, ",");
+    EdlDoc doc;
+    edl_doc_init(&doc);
+    edl_parse(edl_src, &doc);
+    for (int i = 0; i < doc.n && track_count < MAX_TRACKS; i++) {
+        track_spec_from_edl(&doc.v[i], &tracks[track_count++]);
     }
-    if (token != NULL) {
-        fprintf(stderr, "gram render: warning: exceeded MAX_TRACKS (%d)\n", MAX_TRACKS);
+    if (doc.n > MAX_TRACKS) {
+        fprintf(stderr, "gram render: warning: exceeded MAX_TRACKS (%d, got %d)\n", MAX_TRACKS, doc.n);
     }
+    edl_doc_free(&doc);
     free(edl_str);
 
     if (track_count == 0) {

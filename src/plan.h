@@ -20,7 +20,7 @@
  * every music entry to its visual gesture (operator glyph + generator).
  */
 
-#define MAX_EDL_ENTRIES 30
+#define MAX_EDL_ENTRIES 96
 #define PLAN_MARGIN 2.0
 
 enum { ST_DAY, ST_STORM, ST_DRIFT, ST_PULSE, ST_RUPTURE, ST_STRATA };
@@ -60,6 +60,8 @@ typedef struct {
     double target;
     int max_files;           /* library sampling cap (default 1000) */
     int av;                  /* write .vedl sidecars */
+    int dense;               /* layer density multiplier (1..8, default 1) */
+    int quiet;               /* route diagnostics to stderr (for stdout EDL pipes) */
 } PlanCfg;
 
 typedef struct {

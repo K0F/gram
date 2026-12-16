@@ -1,6 +1,7 @@
 #include "analysis.h"
 #include "edit.h"
 #include "library.h"
+#include "edl.h"
 #include "neural.h"
 #include "omicron.h"
 #include "partition.h"
@@ -449,6 +450,79 @@ static void test_neural_helpers(void)
     (void)system("rm -rf /tmp/gram_test_neural_imgs");
 }
 
+static void test_edl_unified(void)
+{
+    /* 1) Multiline + comments + dur + v+dB + CSV mixed parsing */
+    const char *src =
+        "# header comment\n"
+        "in1.5 dur4.0 at0.0 v-6 fin0.5 fout1.0 /tmp/a.wav  # inline note\n"
+        "in0 out10 at2 v+2.5 /tmp/b.wav, in3 out8 at6 /tmp/a.wav\n"
+        "\n";
+    EdlDoc d;
+    edl_doc_init(&d);
+    CHECK(edl_parse(src, &d) == 3);
+    CHECK(d.n == 3);
+    CHECK(fabs(d.v[0].in_sec - 1.5) < 1e-6);
+    CHECK(fabs(d.v[0].out_sec - 5.5) < 1e-6);
+    CHECK(fabs(d.v[1].vol_db - 2.5) < 1e-6);
+    CHECK(strcmp(d.v[0].path, "/tmp/a.wav") == 0);
+    CHECK(strcmp(d.v[1].path, "/tmp/b.wav") == 0);
+
+    EdlStats st;
+    edl_compute_stats(&d, 0, &st);
+    CHECK(st.count == 3);
+    CHECK(st.unique_sources == 2);
+    CHECK(fabs(st.total_dur - 12.0) < 1e-6); /* b.wav at 2..12 */
+    CHECK(st.max_overlap == 2);
+    CHECK(st.invalid_ranges == 0);
+
+    /* 2) Trim window [3.0, 9.0] -> rebased to [0.0, 6.0] */
+    EdlDoc tr;
+    edl_doc_init(&tr);
+    edl_trim(&d, 3.0, 9.0, &tr);
+    CHECK(tr.n == 3);
+    CHECK(fabs(tr.v[0].at_sec - 0.0) < 1e-6); /* a.wav 0..4 clipped to 3..4 -> 0..1 */
+    CHECK(fabs((tr.v[0].out_sec - tr.v[0].in_sec) - 1.0) < 1e-6);
+    CHECK(fabs(tr.v[1].at_sec - 0.0) < 1e-6); /* b.wav 2..12 clipped to 3..9 -> 0..6 */
+    CHECK(fabs((tr.v[1].out_sec - tr.v[1].in_sec) - 6.0) < 1e-6);
+    CHECK(fabs(tr.v[2].at_sec - 3.0) < 1e-6); /* a.wav 6..11 clipped to 6..9 -> 3..6 */
+
+    /* 3) Format roundtrip: mpv EDL v0 & slides EDL */
+    char *mpv = edl_format(&tr, EDL_FMT_MPV, "test");
+    CHECK(strstr(mpv, "# mpv EDL v0") != NULL);
+    EdlDoc d_mpv;
+    edl_doc_init(&d_mpv);
+    CHECK(edl_parse(mpv, &d_mpv) == 3);
+    CHECK(strcmp(d_mpv.v[1].path, "/tmp/b.wav") == 0);
+    free(mpv);
+    edl_doc_free(&d_mpv);
+
+    char *sl = edl_format(&tr, EDL_FMT_SLIDES, NULL);
+    EdlDoc d_sl;
+    edl_doc_init(&d_sl);
+    CHECK(edl_parse(sl, &d_sl) == 3);
+    CHECK(strcmp(d_sl.v[2].path, "/tmp/a.wav") == 0);
+    free(sl);
+    edl_doc_free(&d_sl);
+
+    /* 4) Concat & transform */
+    EdlDoc cc;
+    edl_doc_init(&cc);
+    edl_merge_into(&cc, &tr, 0.0, 0.0);
+    edl_concat_into(&cc, &tr, 1.0);
+    CHECK(cc.n == 6);
+    EdlStats stc;
+    edl_compute_stats(&cc, 0, &stc);
+    CHECK(fabs(stc.total_dur - 11.0) < 1e-6); /* 6 + 6 - 1 crossfade */
+    edl_transform(&cc, -3.0, 2.0);
+    edl_compute_stats(&cc, 0, &stc);
+    CHECK(fabs(stc.total_dur - 5.5) < 1e-6);
+
+    edl_doc_free(&cc);
+    edl_doc_free(&tr);
+    edl_doc_free(&d);
+}
+
 int main(void)
 {
     test_rng_determinism();
@@ -466,6 +540,7 @@ int main(void)
     test_flags_dashdash_and_long();
     test_stream_and_file_io();
     test_neural_helpers();
+    test_edl_unified();
     if (failures) {
         fprintf(stderr, "%d failure(s)\n", failures);
         return 1;

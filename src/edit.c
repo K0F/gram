@@ -354,16 +354,20 @@ int edit_run_text(const char *vid_dir, const EditCfg *cfg, const char *out_mp4,
                   int w, int h, int fps, int max_files, const char *edl_dump,
                   int mute, const char *input_text)
 {
-    if (!out_mp4 || !out_mp4[0]) die("edit: output .mp4 path required");
+    if ((!out_mp4 || !out_mp4[0]) && (!edl_dump || !edl_dump[0]))
+        die("edit: output .mp4 path or --edl required");
     if (!vid_dir || !vid_dir[0]) die("edit: no video dir (use --vid)");
+
+    int to_stdout = (edl_dump && strcmp(edl_dump, "-") == 0);
+    FILE *logfp = to_stdout ? stderr : stdout;
 
     char **paths = NULL;
     double *durs = NULL;
     int n = 0;
-    printf("edit: scanning %s\n", vid_dir);
+    fprintf(logfp, "edit: scanning %s\n", vid_dir);
     scan_video_pool(vid_dir, &paths, &durs, &n, max_files > 0 ? max_files : 1000000);
     if (n == 0) die("edit: no video sources found in %s", vid_dir);
-    printf("edit: pool of %d clip(s)\n", n);
+    fprintf(logfp, "edit: pool of %d clip(s)\n", n);
 
     char *text = input_text ? xstrdup(input_text) : read_stream_all(stdin);
     if (!text) die("edit: failed to read input text");
@@ -385,18 +389,32 @@ int edit_run_text(const char *vid_dir, const EditCfg *cfg, const char *out_mp4,
     sb_init(&vedl);
     for (long i = 0; i < ncuts; i++) {
         const EditCut *c = &cuts[i];
-        sb_put(&edl, "%sin%.3f out%.3f at%.3f v0 fin%.2f fout%.2f %s",
-               i ? ", " : "", c->in_sec, c->in_sec + c->span, c->at,
+        sb_put(&edl, "in%.3f out%.3f at%.3f v0 fin%.2f fout%.2f %s\n",
+               c->in_sec, c->in_sec + c->span, c->at,
                0.0, 0.0, paths[c->clip]);
         sb_put(&vedl, "%ld + vfile\n", i + 1);
     }
 
     if (edl_dump && edl_dump[0]) {
-        FILE *fp = fopen(edl_dump, "w");
-        if (!fp) die("edit: cannot write %s", edl_dump);
-        fprintf(fp, "%s\n", edl.buf);
-        fclose(fp);
-        printf("edit: edl dumped -> %s\n", edl_dump);
+        if (to_stdout) {
+            fputs(edl.buf, stdout);
+        } else {
+            FILE *fp = fopen(edl_dump, "w");
+            if (!fp) die("edit: cannot write %s", edl_dump);
+            fputs(edl.buf, fp);
+            fclose(fp);
+            fprintf(logfp, "edit: edl dumped -> %s\n", edl_dump);
+        }
+    }
+
+    if (!out_mp4 || !out_mp4[0]) {
+        free(cuts);
+        free(edl.buf);
+        free(vedl.buf);
+        for (int i = 0; i < n; i++) free(paths[i]);
+        free(paths);
+        free(durs);
+        return 0;
     }
 
     AvOpts o;

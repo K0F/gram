@@ -1,6 +1,7 @@
 #include "analysis.h"
 #include "av_render.h"
 #include "compose.h"
+#include "edl.h"
 #include "edit.h"
 #include "flags.h"
 #include "library.h"
@@ -44,16 +45,20 @@ static void usage(const char *prog)
         "  render \"<edl>\" [out.wav] [--bpm auto|N] [--snap] [--keylock auto|K]\n"
         "          [--fade-in S] [--fade-out S] [--arc t:g,...] [--master pop|subtle]\n"
         "      mix an EDL to a 48k stereo WAV (supports string, file.edl, or stdin -)\n"
-        "  plan <style> [seed] [--parts N] [--len S] [--out PREFIX] [--dry-run]\n"
-        "       [--engine rng|omicron] [--letters N] [--target R] [--max N] [--av]\n"
-        "      plan movements, write .edl (+.vedl) sidecars only\n"
-        "  av \"<edl>\" out.mp4 [--vedl F] [--arc t:g,...] [--vid DIR]\n"
+        "  plan <style> [seed] [--parts N] [--len S] [--out PREFIX|-] [--dry-run]\n"
+        "       [--engine rng|omicron] [--letters N] [--target R] [--dense N]\n"
+        "       [--merge] [--fmt lines|csv|mpv|slides] [--mus DIR] [--fld DIR]\n"
+        "       [--max N] [--av]\n"
+        "      plan movements, write .edl (+.vedl) sidecars or stream to stdout (--out -)\n"
+        "  edl <gen|info|check|fmt|merge|concat|trim> [args]\n"
+        "      unified EDL toolkit: generate, inspect, validate, convert (lines/csv/mpv/slides),\n"
+        "      merge, concat and trim EDLs across UNIX pipes (stdin '-' -> stdout)\n"
+        "  av \"<edl>\" out.mp4 [--vedl F] [--arc t:g,...] [--wav F] [--vid DIR]\n"
         "     [--w W] [--h H] [--fps N]\n"
-        "      render the visual edit of an EDL, muxed with <out>_audio.wav\n"
-        "  edit out.mp4 [-t 'TEXT' | -f FILE] [--vid DIR] [--w W] [--h H] [--fps N]\n"
-        "       [--span S] [--max N] [--edl FILE] [--mute]\n"
-        "      text-driven video edit: letters a..z pick clips from pool;\n"
-        "      reads text from stdin, -t 'TEXT', or -f FILE\n"
+        "      render the visual edit of an EDL, muxed with --wav or <out>_audio.wav\n"
+        "  edit [out.mp4] [-t 'TEXT' | -f FILE] [--vid DIR] [--w W] [--h H] [--fps N]\n"
+        "       [--span S] [--max N] [--edl FILE|-] [--mute]\n"
+        "      text-driven video edit (or EDL-only stream when out.mp4 omitted with --edl)\n"
         "  slides out.mp4 --img DIR [--fld DIR] [--w W] [--h H] [--fps N]\n"
         "       [--dur S] [--seed N] [--max N] [--mute]\n"
         "       [--dada] [--title T] [--title-slots N] [--title-px P]\n"
@@ -126,11 +131,36 @@ static void help_cmd(const char *cmd)
             "  --master pop|subtle   apply mastering chain with brickwall limiting\n");
     } else if (strcmp(cmd, "plan") == 0) {
         fprintf(stderr,
-            "usage: gram plan <style> [seed] [--parts N] [--len S] [--out PREFIX] [--dry-run]\n"
-            "                 [--engine rng|omicron] [--letters N] [--target R] [--max N] [--av]\n\n"
-            "Plan multi-movement stochastic/combinatorial compositions (.edl + .arc sidecars).\n\n"
+            "usage: gram plan <style> [seed] [--parts N] [--len S] [--out PREFIX|-] [--dry-run]\n"
+            "                 [--engine rng|omicron] [--letters N] [--target R] [--dense N]\n"
+            "                 [--merge] [--fmt lines|csv|mpv|slides] [--mus DIR] [--fld DIR]\n"
+            "                 [--max N] [--av]\n\n"
+            "Plan multi-movement stochastic/combinatorial compositions (.edl + .arc sidecars).\n"
+            "With --out -, streams the planned EDL directly to stdout (pipe into 'gram render').\n"
+            "With --merge, merges music + field layers into one unified EDL.\n\n"
             "Styles: day | storm | drift | pulse | rupture | strata\n"
-            "Engines: rng (bit-exact michacka PRNG) | omicron (deterministic enumeration)\n");
+            "Engines: rng (michacka PRNG) | omicron (deterministic enumeration)\n");
+    } else if (strcmp(cmd, "edl") == 0) {
+        fprintf(stderr,
+            "usage: gram edl <subcommand> [args]\n\n"
+            "Unified EDL generator, inspector, validator and UNIX stream transformer.\n"
+            "Accepts tj CSV, multiline EDL (# comments, dur<S>, v+<dB>), # mpv EDL v0,\n"
+            "and michacka slides EDL interchangeably via file path or stdin ('-').\n\n"
+            "Subcommands:\n"
+            "  gen [DIR...] [--style S] [--engine rng|omicron] [--len S] [--dense N]\n"
+            "               [--seed N] [--max N] [--fmt lines|csv|mpv|slides] [--out F|-]\n"
+            "      generate an EDL from DIR(s) or gram.conf libraries directly to stdout\n"
+            "  info [FILE|-]     print track count, duration, max overlap, unique sources\n"
+            "  check [FILE|-]    same as info, exits non-zero if files missing or ranges invalid\n"
+            "  fmt [FILE|-] [--fmt lines|csv|mpv|slides | --lines|--csv|--mpv|--slides]\n"
+            "               [--gain dB] [--speed F] [--sort] [--out F|-]\n"
+            "      reformat, normalize, re-time or re-gain an EDL\n"
+            "  merge F1 F2 [...] [--offset S] [--gain dB] [--fmt ...] [--out F|-]\n"
+            "      overlay multiple EDLs onto one timeline (sorted by at)\n"
+            "  concat F1 F2 [...] [--crossfade S] [--fmt ...] [--out F|-]\n"
+            "      append EDLs sequentially (shifting at by previous duration)\n"
+            "  trim [FILE|-] --from S [--to S] [--fmt ...] [--out F|-]\n"
+            "      slice EDL to window [from, to] and rebase timeline to 0\n");
     } else if (strcmp(cmd, "compose") == 0) {
         fprintf(stderr,
             "usage: gram compose <style> [seed] [...same options as plan]\n\n"
@@ -465,11 +495,11 @@ static int h_target(void *ctx, const char *name, const char *val)
     return 0;
 }
 
-static void plan_prepare(PlanCfg *cfg, ComposeCfg *cc)
+static void plan_prepare(PlanCfg *cfg, ComposeCfg *cc, int need_vid)
 {
     if (!cfg->mus_dir) cfg->mus_dir = resolve_dir(NULL, "GRAM_MUS", "mus");
     if (!cfg->fld_dir) cfg->fld_dir = resolve_dir(NULL, "GRAM_FLD", "fld");
-    if (!cc->vid_dir[0])
+    if (need_vid && !cc->vid_dir[0])
         snprintf(cc->vid_dir, sizeof(cc->vid_dir), "%s", resolve_dir(NULL, "GRAM_VID", "vid"));
 
     if (!cfg->out_prefix[0]) {
@@ -511,6 +541,10 @@ static int cmd_plan_or_compose(int argc, char **argv, int do_compose)
     cc.plan.style = ST_DAY;
     cc.plan.engine = PLAN_ENGINE_RNG;
     const char *img_flag = NULL;
+    const char *fmt_flag = NULL;
+    const char *mus_flag = NULL;
+    const char *fld_flag = NULL;
+    int merge_flag = 0;
 
     FlagSpec tbl[] = {
         { "--parts",    FLAG_INT,   &cc.plan.parts,           NULL,      0 },
@@ -518,17 +552,23 @@ static int cmd_plan_or_compose(int argc, char **argv, int do_compose)
         { "--engine",   FLAG_CALL,  NULL,                     h_engine,  0 },
         { "--letters",  FLAG_INT,   &cc.plan.omicron_letters, NULL,      0 },
         { "--target",   FLAG_CALL,  NULL,                     h_target,  0 },
+        { "--dense",    FLAG_INT,   &cc.plan.dense,           NULL,      0 },
         { "--dry-run",  FLAG_BOOL,  &cc.plan.dry_run,         NULL,      0 },
         { "--av",       FLAG_BOOL,  &cc.av,                   NULL,      0 },
         { "--neural",   FLAG_BOOL,  &cc.neural,               NULL,      0 },
         { "--split",    FLAG_BOOL,  &cc.neural_split,         NULL,      0 },
         { "--img",      FLAG_STR,   &img_flag,                NULL,      0 },
+        { "--mus",      FLAG_STR,   &mus_flag,                NULL,      0 },
+        { "--fld",      FLAG_STR,   &fld_flag,                NULL,      0 },
+        { "--merge",    FLAG_BOOL,  &merge_flag,              NULL,      0 },
+        { "--fmt",      FLAG_STR,   &fmt_flag,                NULL,      0 },
     };
     CoreFlags core;
     core_flags_defaults(&core);
     char **pos = NULL;
     int npos = 0;
-    int r = flags_parse(argc, argv, 2, tbl, 10, &cc, &core, &pos, &npos);
+    int r = flags_parse(argc, argv, 2, tbl, (int)(sizeof(tbl) / sizeof(tbl[0])),
+                        &cc, &core, &pos, &npos);
     if (r == -2) { help_cmd(do_compose ? "compose" : "plan"); free_pos(pos); return 0; }
     if (r < 0) { free_pos(pos); return 1; }
 
@@ -547,11 +587,23 @@ static int cmd_plan_or_compose(int argc, char **argv, int do_compose)
     }
     free_pos(pos);
 
-    if (core.out) snprintf(cc.plan.out_prefix, sizeof(cc.plan.out_prefix), "%s", core.out);
+    int to_stdout = (!do_compose && core.out && strcmp(core.out, "-") == 0);
+    if (core.out && !to_stdout)
+        snprintf(cc.plan.out_prefix, sizeof(cc.plan.out_prefix), "%s", core.out);
     if (core.max > 0) cc.plan.max_files = (int)core.max;
     if (core.have_seed) { cc.plan.seed = core.seed; cc.plan.have_seed = 1; }
+    if (mus_flag) cc.plan.mus_dir = mus_flag;
+    if (fld_flag) cc.plan.fld_dir = fld_flag;
+    if (to_stdout) cc.plan.quiet = 1;
 
-    plan_prepare(&cc.plan, &cc);
+    EdlFormat out_fmt = to_stdout ? EDL_FMT_LINES : EDL_FMT_CSV;
+    if (fmt_flag) {
+        int f = edl_format_from_name(fmt_flag);
+        if (f < 0) die("unknown --fmt '%s' (lines|csv|mpv|slides)", fmt_flag);
+        out_fmt = (EdlFormat)f;
+    }
+
+    plan_prepare(&cc.plan, &cc, do_compose || cc.av);
     if (cc.neural) {
         const char *id = resolve_img_dir_opt(img_flag);
         if (id) snprintf(cc.img_dir, sizeof(cc.img_dir), "%s", id);
@@ -564,26 +616,87 @@ static int cmd_plan_or_compose(int argc, char **argv, int do_compose)
     TrackList mus = { 0 }, fld = { 0 };
     library_load(&mus, cc.plan.mus_dir, "music", cc.plan.max_files);
     library_load(&fld, cc.plan.fld_dir, "field", cc.plan.max_files);
-    printf("analyzing (~/.cache/tj):\n");
+    fprintf(to_stdout ? stderr : stdout, "analyzing (~/.cache/tj):\n");
     library_analyze(&mus, "music");
     library_analyze(&fld, "field");
 
     PlanResult res;
     plan_run(&cc.plan, &mus, &fld, &res);
-    for (int p = 0; p < cc.plan.parts; p++) {
-        char path[760];
-        snprintf(path, sizeof(path), "%s_part%02d_music.edl", cc.plan.out_prefix, p + 1);
-        write_simple(path, res.music_edls[p]);
-        snprintf(path, sizeof(path), "%s_part%02d_field.edl", cc.plan.out_prefix, p + 1);
-        write_simple(path, res.field_edls[p]);
-        snprintf(path, sizeof(path), "%s_part%02d.arc", cc.plan.out_prefix, p + 1);
-        write_simple(path, res.arcs[p]);
-        if (res.vedls[p] && res.vedls[p][0]) {
-            snprintf(path, sizeof(path), "%s_part%02d_music.vedl", cc.plan.out_prefix, p + 1);
-            write_simple(path, res.vedls[p]);
+
+    if (to_stdout) {
+        EdlDoc all;
+        edl_doc_init(&all);
+        for (int p = 0; p < cc.plan.parts; p++) {
+            EdlDoc part;
+            edl_doc_init(&part);
+            edl_parse(res.music_edls[p], &part);
+            if (merge_flag && res.field_edls[p] && res.field_edls[p][0]) {
+                EdlDoc fd;
+                edl_doc_init(&fd);
+                edl_parse(res.field_edls[p], &fd);
+                edl_merge_into(&part, &fd, 0.0, 0.0);
+                edl_doc_free(&fd);
+            }
+            edl_sort_by_at(&part);
+            edl_concat_into(&all, &part, 0.0);
+            edl_doc_free(&part);
         }
+        char hdr[256];
+        snprintf(hdr, sizeof(hdr), "gram plan style=%s engine=%s seed=%llu parts=%d dense=%d%s",
+                 plan_style(cc.plan.style)->name,
+                 cc.plan.engine == PLAN_ENGINE_OMICRON ? "omicron" : "rng",
+                 (unsigned long long)cc.plan.seed, cc.plan.parts, cc.plan.dense,
+                 merge_flag ? " merged" : "");
+        char *txt = edl_format(&all, out_fmt, hdr);
+        fputs(txt, stdout);
+        free(txt);
+        edl_doc_free(&all);
+    } else {
+        for (int p = 0; p < cc.plan.parts; p++) {
+            char path[760];
+            if (merge_flag) {
+                EdlDoc part, fd;
+                edl_doc_init(&part); edl_doc_init(&fd);
+                edl_parse(res.music_edls[p], &part);
+                edl_parse(res.field_edls[p], &fd);
+                edl_merge_into(&part, &fd, 0.0, 0.0);
+                edl_sort_by_at(&part);
+                char *txt = edl_format(&part, fmt_flag ? out_fmt : EDL_FMT_LINES, NULL);
+                snprintf(path, sizeof(path), "%s_part%02d.edl", cc.plan.out_prefix, p + 1);
+                write_simple(path, txt);
+                free(txt);
+                edl_doc_free(&part); edl_doc_free(&fd);
+            } else {
+                if (fmt_flag) {
+                    EdlDoc dm, df;
+                    edl_doc_init(&dm); edl_doc_init(&df);
+                    edl_parse(res.music_edls[p], &dm);
+                    edl_parse(res.field_edls[p], &df);
+                    char *tm = edl_format(&dm, out_fmt, NULL);
+                    char *tf = edl_format(&df, out_fmt, NULL);
+                    snprintf(path, sizeof(path), "%s_part%02d_music.edl", cc.plan.out_prefix, p + 1);
+                    write_simple(path, tm);
+                    snprintf(path, sizeof(path), "%s_part%02d_field.edl", cc.plan.out_prefix, p + 1);
+                    write_simple(path, tf);
+                    free(tm); free(tf);
+                    edl_doc_free(&dm); edl_doc_free(&df);
+                } else {
+                    snprintf(path, sizeof(path), "%s_part%02d_music.edl", cc.plan.out_prefix, p + 1);
+                    write_simple(path, res.music_edls[p]);
+                    snprintf(path, sizeof(path), "%s_part%02d_field.edl", cc.plan.out_prefix, p + 1);
+                    write_simple(path, res.field_edls[p]);
+                }
+            }
+            snprintf(path, sizeof(path), "%s_part%02d.arc", cc.plan.out_prefix, p + 1);
+            write_simple(path, res.arcs[p]);
+            if (res.vedls[p] && res.vedls[p][0]) {
+                snprintf(path, sizeof(path), "%s_part%02d_music.vedl", cc.plan.out_prefix, p + 1);
+                write_simple(path, res.vedls[p]);
+            }
+        }
+        printf("plans written: %s_partNN_%s\n", cc.plan.out_prefix,
+               merge_flag ? "edl" : "{music,field}.edl");
     }
-    printf("plans written: %s_partNN_{music,field}.edl\n", cc.plan.out_prefix);
     plan_free(&cc.plan, &res);
     free(mus.v);
     free(fld.v);
@@ -592,19 +705,20 @@ static int cmd_plan_or_compose(int argc, char **argv, int do_compose)
 
 static int cmd_av(int argc, char **argv)
 {
-    const char *vedl = NULL, *arc = NULL, *vid = NULL;
+    const char *vedl = NULL, *arc = NULL, *vid = NULL, *wav = NULL;
     AvOpts o;
     av_opts_defaults(&o);
     FlagSpec tbl[] = {
         { "--vedl", FLAG_STR, &vedl, NULL, 0 },
         { "--arc",  FLAG_STR, &arc,  NULL, 0 },
         { "--vid",  FLAG_STR, &vid,  NULL, 0 },
+        { "--wav",  FLAG_STR, &wav,  NULL, 0 },
     };
     CoreFlags core;
     core_flags_defaults(&core);
     char **pos = NULL;
     int npos = 0;
-    int r = flags_parse(argc, argv, 2, tbl, 3, NULL, &core, &pos, &npos);
+    int r = flags_parse(argc, argv, 2, tbl, 4, NULL, &core, &pos, &npos);
     if (r == -2) { help_cmd("av"); free_pos(pos); return 0; }
     if (r < 0) { free_pos(pos); return 1; }
 
@@ -632,18 +746,22 @@ static int cmd_av(int argc, char **argv)
     /* video pool resolution: --vid > $GRAM_VID > conf vid= > default */
     if (!vid) vid = resolve_vid();
 
-    /* audio sidecar convention: <out>_audio.wav must exist next to output */
+    /* audio sidecar convention: --wav, or <out>_audio.wav next to output */
     char audio_wav[1024];
-    snprintf(audio_wav, sizeof(audio_wav), "%s", out);
-    size_t l = strlen(audio_wav);
-    if (l > 4 && strcmp(audio_wav + l - 4, ".mp4") == 0)
-        snprintf(audio_wav + l - 4, sizeof(audio_wav) - (l - 4), "_audio.wav");
-    else
-        strncat(audio_wav, "_audio.wav", sizeof(audio_wav) - strlen(audio_wav) - 1);
-    if (access(audio_wav, F_OK) != 0)
-        die("audio mix '%s' not found — render it first with 'gram render', or use compose --av",
+    if (wav && wav[0]) {
+        snprintf(audio_wav, sizeof(audio_wav), "%s", wav);
+    } else {
+        snprintf(audio_wav, sizeof(audio_wav), "%s", out);
+        size_t l = strlen(audio_wav);
+        if (l > 4 && strcmp(audio_wav + l - 4, ".mp4") == 0)
+            snprintf(audio_wav + l - 4, sizeof(audio_wav) - (l - 4), "_audio.wav");
+        else
+            strncat(audio_wav, "_audio.wav", sizeof(audio_wav) - strlen(audio_wav) - 1);
+    }
+    if (!core.mute && access(audio_wav, F_OK) != 0)
+        die("audio mix '%s' not found — pass --wav F, render it first with 'gram render', or use --mute",
             audio_wav);
-    int rc = av_render(edl_content, vedl_content, arc, audio_wav, vid, out, &o);
+    int rc = av_render(edl_content, vedl_content, arc, core.mute ? NULL : audio_wav, vid, out, &o);
     free(edl_content);
     free(vedl_content);
     return rc;
@@ -681,7 +799,7 @@ static int cmd_edit(int argc, char **argv)
     if (!text_arg && npos > 1) text_arg = pos[1];
     free_pos(pos);
 
-    if (!out) {
+    if (!out && (!edl_dump || !edl_dump[0])) {
         help_cmd("edit");
         return 1;
     }
@@ -1028,6 +1146,254 @@ static int cmd_neural(int argc, char **argv)
     return rc;
 }
 
+static void write_edl_output(const char *out_path, const char *txt)
+{
+    if (!out_path || strcmp(out_path, "-") == 0) {
+        fputs(txt, stdout);
+    } else {
+        FILE *fp = fopen(out_path, "w");
+        if (!fp) die("cannot write %s", out_path);
+        fputs(txt, fp);
+        fclose(fp);
+    }
+}
+
+static int cmd_edl(int argc, char **argv)
+{
+    if (argc < 3 || strcmp(argv[2], "-h") == 0 || strcmp(argv[2], "--help") == 0) {
+        help_cmd("edl");
+        return argc < 3 ? 1 : 0;
+    }
+    const char *sub = argv[2];
+    const char *fmt_str = NULL;
+    const char *style_str = "day";
+    const char *engine_str = "rng";
+    int f_lines = 0, f_csv = 0, f_mpv = 0, f_slides = 0, f_sort = 0;
+    int dense = 1;
+    double len_sec = 60.0, offset_sec = 0.0, gain_db = 0.0, speed = 1.0;
+    double xfade = 0.0, from_sec = 0.0, to_sec = 0.0, hold_sec = 2.5;
+
+    FlagSpec tbl[] = {
+        { "--fmt",       FLAG_STR,   &fmt_str,    NULL, 0 },
+        { "--lines",     FLAG_BOOL,  &f_lines,    NULL, 0 },
+        { "--csv",       FLAG_BOOL,  &f_csv,      NULL, 0 },
+        { "--mpv",       FLAG_BOOL,  &f_mpv,      NULL, 0 },
+        { "--slides",    FLAG_BOOL,  &f_slides,   NULL, 0 },
+        { "--sort",      FLAG_BOOL,  &f_sort,     NULL, 0 },
+        { "--style",     FLAG_STR,   &style_str,  NULL, 0 },
+        { "--engine",    FLAG_STR,   &engine_str, NULL, 0 },
+        { "--dense",     FLAG_INT,   &dense,      NULL, 0 },
+        { "--len",       FLAG_FLOAT, &len_sec,    NULL, 0 },
+        { "--dur",       FLAG_FLOAT, &len_sec,    NULL, 0 },
+        { "--hold",      FLAG_FLOAT, &hold_sec,   NULL, 0 },
+        { "--offset",    FLAG_FLOAT, &offset_sec, NULL, 0 },
+        { "--gain",      FLAG_FLOAT, &gain_db,    NULL, 0 },
+        { "--speed",     FLAG_FLOAT, &speed,      NULL, 0 },
+        { "--crossfade", FLAG_FLOAT, &xfade,      NULL, 0 },
+        { "--from",      FLAG_FLOAT, &from_sec,   NULL, 0 },
+        { "--to",        FLAG_FLOAT, &to_sec,     NULL, 0 },
+    };
+    CoreFlags core;
+    core_flags_defaults(&core);
+    char **pos = NULL;
+    int npos = 0;
+    int r = flags_parse(argc, argv, 3, tbl, (int)(sizeof(tbl) / sizeof(tbl[0])),
+                        NULL, &core, &pos, &npos);
+    if (r == -2) { help_cmd("edl"); free_pos(pos); return 0; }
+    if (r < 0) { free_pos(pos); return 1; }
+
+    EdlFormat fmt = EDL_FMT_LINES;
+    if (f_csv) fmt = EDL_FMT_CSV;
+    else if (f_mpv) fmt = EDL_FMT_MPV;
+    else if (f_slides) fmt = EDL_FMT_SLIDES;
+    else if (f_lines) fmt = EDL_FMT_LINES;
+    if (fmt_str) {
+        int fi = edl_format_from_name(fmt_str);
+        if (fi < 0) die("gram edl: unknown format '%s' (lines|csv|mpv|slides)", fmt_str);
+        fmt = (EdlFormat)fi;
+    }
+
+    if (strcmp(sub, "info") == 0 || strcmp(sub, "check") == 0) {
+        int strict = (strcmp(sub, "check") == 0);
+        const char *src = npos > 0 ? pos[0] : (!isatty(STDIN_FILENO) ? "-" : NULL);
+        if (!src) { help_cmd("edl"); free_pos(pos); return 1; }
+        char *raw = read_file_or_string(src);
+        EdlDoc doc;
+        edl_doc_init(&doc);
+        edl_parse(raw ? raw : "", &doc);
+        EdlStats st;
+        edl_compute_stats(&doc, 1, &st);
+        printf("entries:        %d\n"
+               "unique_sources: %d\n"
+               "total_duration: %.2f s (%.2f min)\n"
+               "max_overlap:    %d\n"
+               "missing_files:  %d\n"
+               "invalid_ranges: %d\n",
+               st.count, st.unique_sources, st.total_dur, st.total_dur / 60.0,
+               st.max_overlap, st.missing_files, st.invalid_ranges);
+        free(raw);
+        edl_doc_free(&doc);
+        free_pos(pos);
+        if (strict && (st.count == 0 || st.missing_files > 0 || st.invalid_ranges > 0))
+            return 1;
+        return 0;
+    }
+
+    if (strcmp(sub, "fmt") == 0) {
+        const char *src = npos > 0 ? pos[0] : (!isatty(STDIN_FILENO) ? "-" : NULL);
+        if (!src) { help_cmd("edl"); free_pos(pos); return 1; }
+        char *raw = read_file_or_string(src);
+        EdlDoc doc;
+        edl_doc_init(&doc);
+        edl_parse(raw ? raw : "", &doc);
+        edl_transform(&doc, gain_db, speed);
+        if (f_sort) edl_sort_by_at(&doc);
+        char *txt = edl_format(&doc, fmt, NULL);
+        write_edl_output(core.out, txt);
+        free(txt); free(raw); edl_doc_free(&doc); free_pos(pos);
+        return 0;
+    }
+
+    if (strcmp(sub, "merge") == 0 || strcmp(sub, "concat") == 0) {
+        int is_concat = (strcmp(sub, "concat") == 0);
+        if (npos < 1) { help_cmd("edl"); free_pos(pos); return 1; }
+        EdlDoc acc;
+        edl_doc_init(&acc);
+        for (int i = 0; i < npos; i++) {
+            char *raw = read_file_or_string(pos[i]);
+            EdlDoc d;
+            edl_doc_init(&d);
+            edl_parse(raw ? raw : "", &d);
+            if (is_concat) {
+                if (i == 0) edl_merge_into(&acc, &d, 0.0, 0.0);
+                else edl_concat_into(&acc, &d, xfade);
+            } else {
+                edl_merge_into(&acc, &d, i == 0 ? 0.0 : offset_sec, i == 0 ? 0.0 : gain_db);
+            }
+            edl_doc_free(&d);
+            free(raw);
+        }
+        if (!is_concat || f_sort) edl_sort_by_at(&acc);
+        char *txt = edl_format(&acc, fmt, NULL);
+        write_edl_output(core.out, txt);
+        free(txt); edl_doc_free(&acc); free_pos(pos);
+        return 0;
+    }
+
+    if (strcmp(sub, "trim") == 0) {
+        const char *src = npos > 0 ? pos[0] : (!isatty(STDIN_FILENO) ? "-" : NULL);
+        if (!src) { help_cmd("edl"); free_pos(pos); return 1; }
+        char *raw = read_file_or_string(src);
+        EdlDoc doc, out;
+        edl_doc_init(&doc); edl_doc_init(&out);
+        edl_parse(raw ? raw : "", &doc);
+        edl_trim(&doc, from_sec, to_sec, &out);
+        edl_sort_by_at(&out);
+        char *txt = edl_format(&out, fmt, NULL);
+        write_edl_output(core.out, txt);
+        free(txt); free(raw); edl_doc_free(&doc); edl_doc_free(&out); free_pos(pos);
+        return 0;
+    }
+
+    if (strcmp(sub, "gen") == 0) {
+        uint64_t seed = core.have_seed ? core.seed : ((uint64_t)time(NULL) ^ ((uint64_t)getpid() << 32));
+        if (seed == 0) seed = 42;
+
+        /* Slides/image mode when --fmt slides or directory holds images */
+        if (fmt == EDL_FMT_SLIDES) {
+            const char *idir = npos > 0 ? pos[0] : resolve_img_dir_opt(NULL);
+            if (!idir) die("gram edl gen --slides: specify image DIR or set img= in gram.conf");
+            char tmp_list[256];
+            snprintf(tmp_list, sizeof(tmp_list), "/tmp/gram_edl_imgs_%ld.txt", (long)getpid());
+            int n = neural_write_image_list(idir, core.max > 0 ? (int)core.max : 0, seed, tmp_list);
+            if (n <= 0) { remove(tmp_list); die("gram edl gen: no images found in %s", idir); }
+            char *raw = read_file_all(tmp_list, NULL);
+            remove(tmp_list);
+            EdlDoc doc;
+            edl_doc_init(&doc);
+            char *save = NULL;
+            double cursor = 0.0;
+            for (char *ln = strtok_r(raw, "\r\n", &save); ln; ln = strtok_r(NULL, "\r\n", &save)) {
+                trim_ws(ln);
+                if (!ln[0]) continue;
+                EdlItem it;
+                memset(&it, 0, sizeof(it));
+                it.in_sec = 0.0; it.has_in = 1;
+                it.out_sec = hold_sec > 0.0 ? hold_sec : 2.5; it.has_out = 1;
+                it.at_sec = cursor; it.has_at = 1;
+                snprintf(it.path, sizeof(it.path), "%s", ln);
+                edl_doc_push(&doc, &it);
+                cursor += it.out_sec;
+            }
+            free(raw);
+            char hdr[192];
+            snprintf(hdr, sizeof(hdr), "gram edl gen slides dir=%s count=%d hold=%.2fs", idir, doc.n, hold_sec);
+            char *txt = edl_format(&doc, EDL_FMT_SLIDES, hdr);
+            write_edl_output(core.out, txt);
+            free(txt); edl_doc_free(&doc); free_pos(pos);
+            return 0;
+        }
+
+        /* Audio composition EDL generator using plan_run directly to stdout */
+        PlanCfg pcfg;
+        plan_cfg_defaults(&pcfg);
+        int st_idx = plan_style_by_name(style_str);
+        if (st_idx < 0) die("gram edl gen: unknown style '%s'", style_str);
+        pcfg.style = st_idx;
+        pcfg.engine = (strcmp(engine_str, "omicron") == 0) ? PLAN_ENGINE_OMICRON : PLAN_ENGINE_RNG;
+        pcfg.parts = 1;
+        pcfg.part_len = len_sec > 0.0 ? len_sec : 60.0;
+        pcfg.dense = dense;
+        pcfg.seed = seed;
+        pcfg.have_seed = 1;
+        pcfg.max_files = core.max > 0 ? (int)core.max : 1000;
+        pcfg.quiet = 1;
+
+        const char *mus_dir = npos >= 1 ? pos[0] : resolve_dir(NULL, "GRAM_MUS", "mus");
+        const char *fld_dir = npos >= 2 ? pos[1] : (npos == 1 ? pos[0] : resolve_dir(NULL, "GRAM_FLD", "fld"));
+        pcfg.mus_dir = mus_dir;
+        pcfg.fld_dir = fld_dir;
+
+        TrackList mus = { 0 }, fld = { 0 };
+        library_load(&mus, mus_dir, "music", pcfg.max_files);
+        if (strcmp(fld_dir, mus_dir) != 0)
+            library_load(&fld, fld_dir, "field", pcfg.max_files);
+        library_analyze(&mus, "music");
+        if (fld.n > 0) library_analyze(&fld, "field");
+
+        PlanResult res;
+        plan_run(&pcfg, &mus, &fld, &res);
+
+        EdlDoc doc, fd;
+        edl_doc_init(&doc); edl_doc_init(&fd);
+        edl_parse(res.music_edls[0], &doc);
+        if (res.field_edls[0] && res.field_edls[0][0]) {
+            edl_parse(res.field_edls[0], &fd);
+            edl_merge_into(&doc, &fd, 0.0, 0.0);
+        }
+        edl_sort_by_at(&doc);
+        edl_transform(&doc, gain_db, speed);
+
+        char hdr[256];
+        snprintf(hdr, sizeof(hdr), "gram edl gen style=%s engine=%s seed=%llu len=%.1fs dense=%d",
+                 style_str, engine_str, (unsigned long long)seed, pcfg.part_len, pcfg.dense);
+        char *txt = edl_format(&doc, fmt, hdr);
+        write_edl_output(core.out, txt);
+
+        free(txt);
+        edl_doc_free(&doc); edl_doc_free(&fd);
+        plan_free(&pcfg, &res);
+        free(mus.v); free(fld.v);
+        free_pos(pos);
+        return 0;
+    }
+
+    fprintf(stderr, "gram edl: unknown subcommand '%s'\n", sub);
+    help_cmd("edl");
+    free_pos(pos);
+    return 1;
+}
+
 int main(int argc, char **argv)
 {
     setvbuf(stdout, NULL, _IOLBF, 0);
@@ -1051,6 +1417,7 @@ int main(int argc, char **argv)
     if (strcmp(argv[1], "title") == 0) return cmd_title(argc, argv);
     if (strcmp(argv[1], "partition") == 0) return cmd_partition(argc, argv);
     if (strcmp(argv[1], "neural") == 0) return cmd_neural(argc, argv);
+    if (strcmp(argv[1], "edl") == 0) return cmd_edl(argc, argv);
     usage(argv[0]);
     return 1;
 }

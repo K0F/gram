@@ -84,6 +84,8 @@ void plan_cfg_defaults(PlanCfg *cfg)
     if (cfg->omicron_letters < 2 || cfg->omicron_letters > OMICRON_MAX_LETTERS)
         die("--letters must be 2..26");
     if (!cfg->max_files) cfg->max_files = 1000;
+    if (cfg->dense < 1) cfg->dense = 1;
+    if (cfg->dense > 8) cfg->dense = 8;
 }
 
 /* ------------------------------------------------------------------ */
@@ -225,7 +227,7 @@ static int add_layered_entries(Edl *edl, TrackList *lib, int role, int want,
         double vol = rnd_range(vol_lo, vol_hi);
         double fin = rnd_range(fin_lo, fin_hi);
         double fout = rnd_range(fin_lo, fin_hi);
-        edl_put(edl, "in%.1f out%.1f at%.1f v%.0f fin%.1f fout%.1f %s",
+        edl_put(edl, "in%.2f out%.2f at%.2f v%.1f fin%.2f fout%.2f %s",
                 in_sec, in_sec + sp, at, vol, fin, fout, t->path);
         edl_vedl(edl, gen, 0);
         added++;
@@ -261,7 +263,7 @@ static int add_field_entries(Edl *edl, TrackList *fld, int want, double len, con
         double vol = rnd_range(-8.0, -2.0);
         double fin = rnd_range(6.0, 20.0);
         double fout = rnd_range(6.0, 20.0);
-        edl_put(edl, "in%.1f out%.1f at%.1f v%.0f fin%.1f fout%.1f %s",
+        edl_put(edl, "in%.2f out%.2f at%.2f v%.1f fin%.2f fout%.2f %s",
                 in_sec, in_sec + sp, at, vol, fin, fout, t->path);
         edl_vedl(edl, gen, 0);
         added++;
@@ -562,7 +564,7 @@ static int omicron_add_layered(Edl *edl, TrackList *lib, int role, int want,
             if (at < 0.0) at = 0.0;
         }
 
-        edl_put(edl, "in%.1f out%.1f at%.1f v%.0f fin%.1f fout%.1f %s",
+        edl_put(edl, "in%.2f out%.2f at%.2f v%.1f fin%.2f fout%.2f %s",
                 in_sec, in_sec + sp, at, vol, fin, fout, t->path);
         const char *gen = (op == 0 || op == 2) ? "file" : (op == 1 ? "wave" : "scope");
         if (role == ROLE_AMBIENT)
@@ -609,7 +611,7 @@ static int omicron_add_fields(Edl *edl, TrackList *fld, int want, double len, Sc
         double vol = -8.0 + 6.0 * (0.5 + 0.5 * squish(acc, 24.0));
         double fin = 6.0 + 14.0 * frac;
         double fout = fin;
-        edl_put(edl, "in%.1f out%.1f at%.1f v%.0f fin%.1f fout%.1f %s",
+        edl_put(edl, "in%.2f out%.2f at%.2f v%.1f fin%.2f fout%.2f %s",
                 in_sec, in_sec + sp, at, vol, fin, fout, t->path);
         edl_vedl(edl, "file", op);
         added++;
@@ -891,25 +893,28 @@ void plan_run(const PlanCfg *cfg, TrackList *mus, TrackList *fld, PlanResult *ou
 
         Edl m;
         edl_init(&m, 1);
-        int nb = plan_layer_count(st, st->beds, st->nb, phase, p);
-        int nm = plan_layer_count(st, st->motion, st->nm, phase, p);
-        int npp = plan_layer_count(st, st->pulses, st->np, phase, p);
-        int nf = plan_layer_count(st, st->fields, st->nfl, phase, p);
+        int dmul = cfg->dense > 0 ? cfg->dense : 1;
+        int nb = plan_layer_count(st, st->beds, st->nb, phase, p) * dmul;
+        int nm = plan_layer_count(st, st->motion, st->nm, phase, p) * dmul;
+        int npp = plan_layer_count(st, st->pulses, st->np, phase, p) * dmul;
+        int nf = plan_layer_count(st, st->fields, st->nfl, phase, p) * dmul;
 
-        int budget = MAX_EDL_ENTRIES - 2;
-        if (nb > budget) nb = budget;
+        int max_budget = MAX_EDL_ENTRIES - 2;
+        if (nb > max_budget) nb = max_budget;
         if (cfg->engine == PLAN_ENGINE_RNG) {
             if (!st->layered) {
                 add_layered_entries(&m, mus, ROLE_AMBIENT, nb, part_len,
                                     part_len * 0.5, part_len * 0.75,
                                     -14.0, -10.0, st->fade_in[0], st->fade_out[1],
                                     "wave", &warned_bed);
-                budget -= m.count;
-                int nm2 = nm > budget ? budget : nm;
+                int rem = max_budget - m.count;
+                if (rem < 0) rem = 0;
+                int nm2 = nm > rem ? rem : nm;
                 add_layered_entries(&m, mus, ROLE_MOTION, nm2, part_len,
                                     120.0, 260.0, -8.0, -4.0, 6.0, 12.0, "file", &warned_motion);
-                budget -= m.count;
-                int npp2 = npp > budget ? budget : npp;
+                rem = max_budget - m.count;
+                if (rem < 0) rem = 0;
+                int npp2 = npp > rem ? rem : npp;
                 add_layered_entries(&m, mus, ROLE_PULSE, npp2, part_len,
                                     50.0, 150.0, -7.0, -4.0, 4.0, 8.0, "scope", &warned_pulse);
             } else {
@@ -917,14 +922,16 @@ void plan_run(const PlanCfg *cfg, TrackList *mus, TrackList *fld, PlanResult *ou
                                    part_len * 0.92, part_len * 1.08,
                                    -14.0, -10.0, st->fade_in[0], st->fade_out[1],
                                    "wave", &warned_bed);
-                budget -= m.count;
-                int nm2 = nm > budget ? budget : nm;
+                int rem = max_budget - m.count;
+                if (rem < 0) rem = 0;
+                int nm2 = nm > rem ? rem : nm;
                 double mslot = part_len / (double)(nm2 > 0 ? nm2 : 1);
                 add_strata_entries(&m, mus, ROLE_MOTION, nm2, part_len,
                                    mslot * 0.85, mslot * 1.15,
                                    -8.0, -4.0, 6.0, 12.0, "file", &warned_motion);
-                budget -= m.count;
-                int npp2 = npp > budget ? budget : npp;
+                rem = max_budget - m.count;
+                if (rem < 0) rem = 0;
+                int npp2 = npp > rem ? rem : npp;
                 double pslot = part_len / (double)(npp2 > 0 ? npp2 : 1);
                 add_strata_entries(&m, mus, ROLE_PULSE, npp2, part_len,
                                    pslot * 0.20, pslot * 0.38,
@@ -985,8 +992,9 @@ void plan_run(const PlanCfg *cfg, TrackList *mus, TrackList *fld, PlanResult *ou
         out->arcs[p] = xstrdup(arc);
         out->vedls[p] = m.vedl ? xstrdup(m.vedl) : NULL;
 
-        printf("  part %02d: phase %.2f | music %d (bed%d/motion%d/pulse%d) | field %d | arc %s\n",
-               p + 1, phase, m.count, nb, nm, npp, f.count, arc);
+        fprintf(cfg->quiet ? stderr : stdout,
+                "  part %02d: phase %.2f | music %d (bed%d/motion%d/pulse%d) | field %d | arc %s\n",
+                p + 1, phase, m.count, nb, nm, npp, f.count, arc);
 
         edl_free(&m);
         edl_free(&f);

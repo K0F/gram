@@ -34,12 +34,15 @@ fragments.
     gram analyze FILE...
     gram render "<edl>" [out.wav] [--out PATH] [--bpm auto|N] [--snap] [--keylock auto|K]
                 [--arc t:g,...] [--master pop|subtle]
-    gram plan <style> [seed] [--parts N] [--len S] [--out PREFIX] [--dry-run]
-              [--engine rng|omicron] [--letters N] [--target R] [--max N] [--av]
-    gram av "<edl>" out.mp4 [--vedl F] [--arc t:g,...] [--vid DIR]
+    gram plan <style> [seed] [--parts N] [--len S] [--out PREFIX|-] [--dry-run]
+              [--engine rng|omicron] [--letters N] [--target R] [--dense N]
+              [--merge] [--fmt lines|csv|mpv|slides] [--mus DIR] [--fld DIR]
+              [--max N] [--av]
+    gram edl <gen|info|check|fmt|merge|concat|trim> [args]
+    gram av "<edl>" out.mp4 [--vedl F] [--arc t:g,...] [--wav F] [--vid DIR]
             [--w W] [--h H] [--fps N]
     gram edit [out.mp4] [-t TEXT|--text TEXT] [-f FILE] [--vid DIR] [--w W] [--h H] [--fps N]
-              [--span S] [--max N] [--edl FILE] [--mute]
+              [--span S] [--max N] [--edl FILE|-] [--mute]
     gram slides out.mp4 --img DIR [--fld DIR] [--w W] [--h H] [--fps N]
               [--dur S] [--seed N] [--max N] [--mute]
               [--dada] [--title T] [--title-slots N] [--title-px P]
@@ -66,9 +69,27 @@ All commands share a unified table-driven flag parser adhering to standard UNIX 
     --seed N              RNG seed
     --                    POSIX option delimiter (terminates options; subsequent args are positional)
 
-### UNIX Streams & Pipeline Composability
+### Unified EDL Methodology & UNIX Streams
 
-Every command accepting text or structured scripts (`render`, `av`, `edit`, `title`, `partition`) adheres to strict UNIX stream semantics:
+Every EDL producer (`plan --out -`, `edl gen`, `edit --edl -`, `partition --edl`) and every EDL consumer (`render`, `av`, `edl`, `neural --edl`) share one canonical parser (`src/edl.c`) supporting tj CSV, multiline EDL (`#` comments, `dur<S>`, `v+<dB>`), `# mpv EDL v0` and `slides` EDL interchangeably over files or pipes:
+
+```sh
+# Generate -> Trim -> Inspect -> Render (pure UNIX pipe, no temp files)
+gram edl gen ~/recordings --style pulse --len 40 --dense 2 --seed 42 \
+  | gram edl trim --from 5 --to 25 \
+  | gram render --out pulse_20s.wav --bpm auto --snap
+
+# Plan music+field merged into a single stream, convert to playable mpv EDL
+gram plan storm 42 --parts 1 --len 30 --merge --out - \
+  | gram edl fmt --mpv > storm.mpv.edl
+
+# Generate a slides EDL directly from Syncthing photos and pipe to neural render
+gram edl gen ~/phone-DCIM/Camera --slides --hold 2.0 --max 16 --out /tmp/day.edl
+gram edl check /tmp/day.edl
+gram neural film.mp4 --edl /tmp/day.edl --scsynth --profile drift --split
+```
+
+Every command accepting text or structured scripts (`render`, `av`, `edit`, `title`, `partition`, `edl`) adheres to strict UNIX stream semantics:
 - **Direct String:** Pass inline strings or EDL expressions directly as arguments.
 - **File Path:** Pass a path on disk (`.edl`, `.txt`, `.part`).
 - **Standard Input:** Pass `-` or simply pipe data via stdin.

@@ -18,7 +18,7 @@ endif
 
 HAVE_RAYLIB := $(shell pkg-config --exists raylib 2>/dev/null && echo 1 || ([ -f /usr/include/raylib.h ] && echo 1 || echo 0))
 
-SRC = src/util.c src/omicron.c src/analysis.c src/render.c \
+SRC = src/util.c src/omicron.c src/analysis.c src/edl.c src/render.c \
       src/library.c src/plan.c src/visual.c src/av_render.c \
       src/compose.c src/edit.c src/slides.c src/gomfont.c \
       src/flags.c src/title.c src/partition.c src/neural.c src/main.c

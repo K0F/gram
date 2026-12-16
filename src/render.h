@@ -19,7 +19,7 @@
 #define MAX_ARC 64
 
 typedef struct {
-    char filepath[512];
+    char filepath[1024];
     float in_sec;
     float out_sec;
     int has_in;

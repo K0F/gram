@@ -1,6 +1,7 @@
 #include "av_render.h"
 
 #include "analysis.h"
+#include "edl.h"
 #include "util.h"
 #include "visual.h"
 
@@ -185,26 +186,35 @@ int av_render(const char *music_edl, const char *vedl, const char *arc_str,
     if (!opts) { av_opts_defaults(&def); opts = &def; }
     int W = opts->w, H = opts->h, FPS = opts->fps;
 
-    char *edl_buf = xmalloc(strlen(music_edl) + 1);
-    strcpy(edl_buf, music_edl);
+    EdlDoc doc;
+    edl_doc_init(&doc);
+    edl_parse(music_edl, &doc);
+    if (doc.n == 0) { edl_doc_free(&doc); die("av_render: empty EDL"); }
 
-    VEntry *entries = NULL;
-    int cap = 0, n = 0;
-    char *tok = strtok(edl_buf, ",");
-    while (tok) {
-        if (n == cap) {
-            cap = cap ? cap * 2 : 256;
-            entries = xrealloc(entries, sizeof(VEntry) * (size_t)cap);
-            memset(entries + n, 0, sizeof(VEntry) * (size_t)(cap - n));
-        }
-        parse_track_spec(tok, &entries[n].spec);
-        entries[n].op = '+';
-        snprintf(entries[n].gen, sizeof(entries[n].gen), "wave");
-        entries[n].seed = (unsigned)(fnv1a(entries[n].spec.filepath) ^ (unsigned)(n * 2654435761u));
-        n++;
-        tok = strtok(NULL, ",");
+    int n = doc.n;
+    VEntry *entries = xmalloc(sizeof(VEntry) * (size_t)n);
+    memset(entries, 0, sizeof(VEntry) * (size_t)n);
+    for (int i = 0; i < n; i++) {
+        const EdlItem *it = &doc.v[i];
+        TrackSpec *sp = &entries[i].spec;
+        sp->vol = it->has_vol ? powf(10.0f, (float)it->vol_db / 20.0f) : 1.0f;
+        sp->in_sec = (float)it->in_sec;
+        sp->out_sec = (float)it->out_sec;
+        sp->at_sec = (float)it->at_sec;
+        sp->fin_sec = (float)it->fin_sec;
+        sp->fout_sec = (float)it->fout_sec;
+        sp->has_in = it->has_in;
+        sp->has_out = it->has_out;
+        sp->has_at = it->has_at;
+        sp->has_fin = it->has_fin;
+        sp->has_fout = it->has_fout;
+        snprintf(sp->filepath, sizeof(sp->filepath), "%s", it->path);
+        entries[i].op = '+';
+        snprintf(entries[i].gen, sizeof(entries[i].gen), "wave");
+        entries[i].seed = (unsigned)(fnv1a(sp->filepath) ^ (unsigned)(i * 2654435761u));
     }
-    if (n == 0) die("av_render: empty EDL");
+    edl_doc_free(&doc);
+    char *edl_buf = NULL;
 
     parse_vedl(vedl, entries, n);
 
