@@ -1095,12 +1095,16 @@ static int cmd_neural(int argc, char **argv)
         { "--live",      FLAG_BOOL,  &o.live,        NULL, 0 },
         { "--morph",     FLAG_BOOL,  &morph_flag,    NULL, 0 },
         { "--t",         FLAG_FLOAT, &o.morph_t,     NULL, 0 },
-        { "--scsynth",   FLAG_BOOL,  &o.scsynth,     NULL, 0 },
-        { "--sc-dir",    FLAG_STR,   &o.sc_dir,      NULL, 0 },
-        { "--sc-author", FLAG_STR,   &o.sc_author,   NULL, 0 },
-        { "--sc-files",  FLAG_STR,   &o.sc_files,    NULL, 0 },
-        { "--sc-list",   FLAG_STR,   &o.sc_list,     NULL, 0 },
-        { "--sc-bpm",    FLAG_FLOAT, &o.sc_bpm,      NULL, 0 },
+        { "--scsynth",    FLAG_BOOL,  &o.scsynth,     NULL, 0 },
+        { "--audio-only", FLAG_BOOL,  &o.audio_only,  NULL, 0 },
+        { "-A",           FLAG_BOOL,  &o.audio_only,  NULL, 0 },
+        { "--sc-dir",     FLAG_STR,   &o.sc_dir,      NULL, 0 },
+        { "--sc-author",  FLAG_STR,   &o.sc_author,   NULL, 0 },
+        { "--sc-files",   FLAG_STR,   &o.sc_files,    NULL, 0 },
+        { "--sc-list",    FLAG_STR,   &o.sc_list,     NULL, 0 },
+        { "--sc-arc",     FLAG_STR,   &o.sc_arc,      NULL, 0 },
+        { "--sc-palette", FLAG_INT,   &o.sc_palette,  NULL, 0 },
+        { "--sc-bpm",     FLAG_FLOAT, &o.sc_bpm,      NULL, 0 },
     };
     CoreFlags core;
     core_flags_defaults(&core);
@@ -1111,7 +1115,7 @@ static int cmd_neural(int argc, char **argv)
     if (r == -2) { help_cmd("neural"); free_pos(pos); return 0; }
     if (r < 0) { free_pos(pos); return 1; }
 
-    if (o.sc_files || o.sc_list) o.scsynth = 1;
+    if (o.sc_files || o.sc_list || o.sc_arc || o.sc_palette > 0) o.scsynth = 1;
     if (core.h > 0) o.out_size = core.h;
     if (core.fps > 0) o.fps = core.fps;
     if (core.max > 0) o.max_imgs = (int)core.max;

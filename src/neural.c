@@ -231,18 +231,23 @@ int neural_run(const NeuralOpts *o)
 
     /* Optional SuperCollider NRT synthesis via michacka --scsynth */
     if (o->scsynth && !use_wav && !o->mute) {
-        char mbin[1024], qmbin[1200], mcmd[4096];
+        char mbin[1024], qmbin[1200], mcmd[4096], qpref[1200];
         neural_resolve_bin(o->michacka_bin, "GRAM_MICHACKA",
                            "michacka/michacka", "src/michacka/michacka",
                            "michacka", mbin, sizeof(mbin));
         sh_quote(qmbin, sizeof(qmbin), mbin);
-        snprintf(tmp_sc_prefix, sizeof(tmp_sc_prefix), "/tmp/gram_neural_sc_%ld", (long)getpid());
-        double sc_dur = o->dur > 0.0 ? o->dur : 30.0;
+        if (o->audio_only) {
+            sh_quote(qpref, sizeof(qpref), o->out_path ? o->out_path : "gram_scsynth");
+        } else {
+            snprintf(tmp_sc_prefix, sizeof(tmp_sc_prefix), "/tmp/gram_neural_sc_%ld", (long)getpid());
+            sh_quote(qpref, sizeof(qpref), tmp_sc_prefix);
+        }
+        double sc_dur = o->dur > 0.0 ? o->dur : 60.0;
 
         size_t moff = 0;
         append_fmt(mcmd, sizeof(mcmd), &moff,
-                   "%s %s %llu --parts 1 --len %.2f --scsynth --no-slide -o %s",
-                   qmbin, profile, (unsigned long long)seed, sc_dur, tmp_sc_prefix);
+                   "%s %s %llu --parts 1 --len %.2f --scsynth --audio-only -o %s",
+                   qmbin, profile, (unsigned long long)seed, sc_dur, qpref);
         if (o->sc_dir && o->sc_dir[0]) {
             char qd[1200]; sh_quote(qd, sizeof(qd), o->sc_dir);
             append_fmt(mcmd, sizeof(mcmd), &moff, " --sc-dir %s", qd);
@@ -259,6 +264,13 @@ int neural_run(const NeuralOpts *o)
             char ql[1200]; sh_quote(ql, sizeof(ql), o->sc_list);
             append_fmt(mcmd, sizeof(mcmd), &moff, " --sc-list %s", ql);
         }
+        if (o->sc_arc && o->sc_arc[0]) {
+            char qarc[128]; sh_quote(qarc, sizeof(qarc), o->sc_arc);
+            append_fmt(mcmd, sizeof(mcmd), &moff, " --sc-arc %s", qarc);
+        }
+        if (o->sc_palette > 0) {
+            append_fmt(mcmd, sizeof(mcmd), &moff, " --sc-palette %d", o->sc_palette);
+        }
         if (o->sc_bpm > 20.0) {
             append_fmt(mcmd, sizeof(mcmd), &moff, " --sc-bpm %.2f", o->sc_bpm);
         }
@@ -267,6 +279,10 @@ int neural_run(const NeuralOpts *o)
             fprintf(stderr, "gram neural: michacka --scsynth failed\n");
             if (tmp_list[0]) remove(tmp_list);
             return 1;
+        }
+        if (o->audio_only) {
+            if (tmp_list[0]) remove(tmp_list);
+            return 0;
         }
         snprintf(tmp_sc_wav, sizeof(tmp_sc_wav), "%s_mix.wav", tmp_sc_prefix);
         use_wav = tmp_sc_wav;

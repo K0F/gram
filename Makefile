@@ -70,7 +70,7 @@ $(TJ):
 	@test -f tj/Makefile || git submodule update --init -- tj
 	$(MAKE) -C tj CC="$(CC)"
 
-$(MICHACKA): $(TJ)
+$(MICHACKA): $(TJ) FORCE
 	@test -f michacka/Makefile || git submodule update --init -- michacka
 	$(MAKE) -C michacka CC="$(CC)" michacka
 
@@ -78,13 +78,15 @@ $(OMICRON) $(KOFSUM):
 	@test -f OperatorOmikron/Makefile || git submodule update --init -- OperatorOmikron
 	$(MAKE) -C OperatorOmikron CC="$(CC)" build
 
-$(IMLEARN_CLI):
+$(IMLEARN_CLI): FORCE
 	@test -f imageLearning/Makefile || git submodule update --init -- imageLearning
 	$(MAKE) -C imageLearning CC="$(CC)" cli
 
-$(IMLEARN):
+$(IMLEARN): FORCE
 	@test -f imageLearning/Makefile || git submodule update --init -- imageLearning
 	$(MAKE) -C imageLearning CC="$(CC)" gui
+
+FORCE:
 
 install: all
 	install -d "$(DESTDIR)$(BINDIR)"

@@ -36,10 +36,13 @@ typedef struct {
 
     /* Optional SuperCollider NRT synthesis via michacka --scsynth */
     int scsynth;
+    int audio_only;
     const char *sc_dir;
     const char *sc_author;
     const char *sc_files;
     const char *sc_list;
+    const char *sc_arc;
+    int sc_palette;
     double sc_bpm;
 
     /* Optional binary overrides */
