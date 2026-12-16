@@ -55,10 +55,12 @@ fragments.
               [--std] [--edl F] [--mlt F] [--w W] [--h H] [--fps N] [--mute]
     gram compose <style> [seed] [...same options as plan] [--neural] [--split]
     gram neural [out.mp4] [--img DIR | --edl F | -i IMG]
-              [--wav F | --scsynth [--sc-files L] [--sc-author A] [--sc-bpm B]]
+              [--wav F | --scsynth [--sc-files L] [--sc-author A] [--sc-bpm B]
+              [--sc-arc ARC] [--sc-palette N] [-A|--audio-only] [-AV|--waveform]]
               [--profile day|storm|drift|pulse|rupture] [--size N] [--split]
               [--hold S] [--dur S] [--fps N] [--seed N] [--mute] [--live]
               [--morph A.imln B.imln [--t 0.5]]
+    gram waveform <audio.flac|wav|mp3> [out.mp4] [--mute]
 
 All commands share a unified table-driven flag parser adhering to standard UNIX conventions:
 
@@ -67,6 +69,7 @@ All commands share a unified table-driven flag parser adhering to standard UNIX 
     --mute                silent video output (no audio mux)
     --out PATH            output path or prefix (av/edit/slides/dada: the out.mp4)
     --seed N              RNG seed
+    -AV, --waveform       add synthetic FullHD phonograph waveform video (1920x1080@25)
     --                    POSIX option delimiter (terminates options; subsequent args are positional)
 
 ### Unified EDL Methodology & UNIX Streams

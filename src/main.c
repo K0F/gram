@@ -13,6 +13,7 @@
 #include "render.h"
 #include "title.h"
 #include "util.h"
+#include "waveform_wrap.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -35,6 +36,7 @@ static void usage(const char *prog)
         "  --mute                silent video output (no audio mux)\n"
         "  --out PATH            output path or prefix (av/edit/slides/dada: the out.mp4)\n"
         "  --seed N              RNG seed\n"
+        "  -AV, --waveform       add synthetic FullHD phonograph waveform video (1920x1080@25)\n"
         "  every value flag accepts both '--flag value' and '--flag=value'\n"
         "\n"
         "commands:\n"
@@ -76,7 +78,10 @@ static void usage(const char *prog)
         "  neural [out.mp4] [--img DIR | --edl F | -i IMG] [--wav F | --scsynth]\n"
         "         [--profile P] [--size N] [--split] [--hold S] [--dur S] [--live]\n"
         "         [--morph A B [--t F]] [--sc-files L] [--sc-author A] [--sc-bpm B]\n"
-        "      SIREN 48x48x3 continuous neural image perception (imageLearning)\n"
+        "         [--sc-arc ARC] [--sc-palette N] [-A|--audio-only] [-AV|--waveform]\n"
+        "      SIREN 48x48x3 neural perception or SuperCollider NRT synth (+ -AV waveform)\n"
+        "  waveform <audio.flac|wav|mp3> [out.mp4] [--mute]\n"
+        "      render synthetic FullHD grayscale phonograph waveform video from audio\n"
         "  title out.mp4 -t 'LINE' [-t ...] [-f FILE] [-s PX] [-d SECS] [--stone FILE]\n"
         "       [--w W] [--h H] [--fps N] [--mute]\n"
         "      Gomotor title card: white text on black (or a greyscale --stone)\n"
@@ -211,7 +216,15 @@ static void help_cmd(const char *cmd)
             "                   [--morph A.imln B.imln [--t 0.5]]\n\n"
             "Continuous SIREN 48x48x3 neural image perception via imageLearning.\n"
             "Photos dissolve and crystallize through a single 34 KB sinusoidal network\n"
-            "driven by the WAV RMS/onset/bass envelope (or SuperCollider --scsynth).\n");
+            "driven by the WAV RMS/onset/bass envelope (or SuperCollider --scsynth).\n"
+            "Pass -A/--audio-only for SuperCollider audio only, or -AV/--waveform for\n"
+            "synthetic FullHD phonograph waveform video.\n");
+    } else if (strcmp(cmd, "waveform") == 0) {
+        fprintf(stderr,
+            "usage: gram waveform <audio.flac|wav|mp3> [out.mp4] [--out PATH] [--mute]\n\n"
+            "Render a synthetic FullHD (1920x1080@25) grayscale phonograph waveform video\n"
+            "from stereo audio via the waveform submodule (K0F/waveform).\n"
+            "Also available as -AV / --waveform on 'gram render', 'gram compose' and 'gram neural'.\n");
     } else {
         usage("gram");
     }
@@ -458,6 +471,16 @@ static int cmd_render(int argc, char **argv)
     }
 
     int rc = render_edl(edl_content, out_file, &o);
+    if (rc == 0 && core.waveform && out_file) {
+        char wf_mp4[1024];
+        snprintf(wf_mp4, sizeof(wf_mp4), "%s", out_file);
+        size_t l = strlen(wf_mp4);
+        if (l > 4 && strcmp(wf_mp4 + l - 4, ".wav") == 0)
+            snprintf(wf_mp4 + l - 4, sizeof(wf_mp4) - (l - 4), ".mp4");
+        else
+            strncat(wf_mp4, ".mp4", sizeof(wf_mp4) - strlen(wf_mp4) - 1);
+        rc = waveform_render(out_file, wf_mp4, core.mute, NULL);
+    }
     free(edl_content);
     free_pos(pos);
     return rc;
@@ -592,6 +615,7 @@ static int cmd_plan_or_compose(int argc, char **argv, int do_compose)
         snprintf(cc.plan.out_prefix, sizeof(cc.plan.out_prefix), "%s", core.out);
     if (core.max > 0) cc.plan.max_files = (int)core.max;
     if (core.have_seed) { cc.plan.seed = core.seed; cc.plan.have_seed = 1; }
+    if (core.waveform) cc.waveform = 1;
     if (mus_flag) cc.plan.mus_dir = mus_flag;
     if (fld_flag) cc.plan.fld_dir = fld_flag;
     if (to_stdout) cc.plan.quiet = 1;
@@ -1120,6 +1144,7 @@ static int cmd_neural(int argc, char **argv)
     if (core.fps > 0) o.fps = core.fps;
     if (core.max > 0) o.max_imgs = (int)core.max;
     o.mute = core.mute;
+    o.waveform = core.waveform;
     if (core.have_seed) { o.seed = core.seed; o.have_seed = 1; }
 
     if (morph_flag) {
@@ -1398,6 +1423,38 @@ static int cmd_edl(int argc, char **argv)
     return 1;
 }
 
+static int cmd_waveform(int argc, char **argv)
+{
+    CoreFlags core;
+    core_flags_defaults(&core);
+    char **pos = NULL;
+    int npos = 0;
+    int r = flags_parse(argc, argv, 2, NULL, 0, NULL, &core, &pos, &npos);
+    if (r == -2) { help_cmd("waveform"); free_pos(pos); return 0; }
+    if (r < 0) { free_pos(pos); return 1; }
+
+    const char *in_audio = npos > 0 ? pos[0] : NULL;
+    const char *out_mp4 = core.out ? core.out : (npos > 1 ? pos[1] : NULL);
+    if (!in_audio) {
+        help_cmd("waveform");
+        free_pos(pos);
+        return 1;
+    }
+
+    char auto_out[1024];
+    if (!out_mp4) {
+        snprintf(auto_out, sizeof(auto_out), "%s", in_audio);
+        char *dot = strrchr(auto_out, '.');
+        if (dot && dot > strrchr(auto_out, '/')) *dot = '\0';
+        strncat(auto_out, "_waveform.mp4", sizeof(auto_out) - strlen(auto_out) - 1);
+        out_mp4 = auto_out;
+    }
+
+    int rc = waveform_render(in_audio, out_mp4, core.mute, NULL);
+    free_pos(pos);
+    return rc;
+}
+
 int main(int argc, char **argv)
 {
     setvbuf(stdout, NULL, _IOLBF, 0);
@@ -1422,6 +1479,7 @@ int main(int argc, char **argv)
     if (strcmp(argv[1], "partition") == 0) return cmd_partition(argc, argv);
     if (strcmp(argv[1], "neural") == 0) return cmd_neural(argc, argv);
     if (strcmp(argv[1], "edl") == 0) return cmd_edl(argc, argv);
+    if (strcmp(argv[1], "waveform") == 0) return cmd_waveform(argc, argv);
     usage(argv[0]);
     return 1;
 }

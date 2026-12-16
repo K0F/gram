@@ -4,6 +4,7 @@
 #include "neural.h"
 #include "render.h"
 #include "util.h"
+#include "waveform_wrap.h"
 
 #include <errno.h>
 #include <time.h>
@@ -165,10 +166,9 @@ int compose_run(ComposeCfg *cc)
                cfg->engine == PLAN_ENGINE_OMICRON ? "omicron" : "rng");
     }
 
-    if (cc->neural) {
-        char mix_wav[700], neural_mp4[700];
+    if (cc->neural || cc->waveform) {
+        char mix_wav[700];
         snprintf(mix_wav, sizeof(mix_wav), "%s_mix.wav", cfg->out_prefix);
-        snprintf(neural_mp4, sizeof(neural_mp4), "%s_neural.mp4", cfg->out_prefix);
         if (cfg->parts > 1) {
             char wlist[700], qlist[760], cmd[4096];
             snprintf(wlist, sizeof(wlist), "%s_wav_concat.txt", cfg->out_prefix);
@@ -181,22 +181,32 @@ int compose_run(ComposeCfg *cc)
             snprintf(cmd, sizeof(cmd),
                      "ffmpeg -v error -y -f concat -safe 0 -i %s -c copy \"%s\"",
                      qlist, mix_wav);
-            if (system(cmd) != 0) die("wav concat for neural failed");
+            if (system(cmd) != 0) die("wav concat failed");
             unlink(wlist);
         } else {
             snprintf(mix_wav, sizeof(mix_wav), "%s_part01.wav", cfg->out_prefix);
         }
-        NeuralOpts no;
-        neural_opts_defaults(&no);
-        no.out_path = neural_mp4;
-        no.wav_path = mix_wav;
-        no.img_dir = cc->img_dir[0] ? cc->img_dir : NULL;
-        no.profile = (strcmp(st->name, "strata") == 0) ? "storm" : st->name;
-        no.split = cc->neural_split;
-        no.seed = cfg->seed;
-        no.have_seed = 1;
-        if (neural_run(&no) != 0) die("compose: neural stream failed");
-        printf("Neural output: %s\n", neural_mp4);
+        if (cc->neural) {
+            char neural_mp4[700];
+            snprintf(neural_mp4, sizeof(neural_mp4), "%s_neural.mp4", cfg->out_prefix);
+            NeuralOpts no;
+            neural_opts_defaults(&no);
+            no.out_path = neural_mp4;
+            no.wav_path = mix_wav;
+            no.img_dir = cc->img_dir[0] ? cc->img_dir : NULL;
+            no.profile = (strcmp(st->name, "strata") == 0) ? "storm" : st->name;
+            no.split = cc->neural_split;
+            no.seed = cfg->seed;
+            no.have_seed = 1;
+            if (neural_run(&no) != 0) die("compose: neural stream failed");
+            printf("Neural output: %s\n", neural_mp4);
+        }
+        if (cc->waveform) {
+            char wf_mp4[700];
+            snprintf(wf_mp4, sizeof(wf_mp4), "%s_waveform.mp4", cfg->out_prefix);
+            if (waveform_render(mix_wav, wf_mp4, 0, NULL) != 0)
+                die("compose: waveform video failed");
+        }
     }
 
     plan_free(cfg, &res);

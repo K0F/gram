@@ -41,6 +41,7 @@ typedef struct {
     int have_seed;
     uint64_t seed;
     const char *out;               /* NULL = unset */
+    int waveform;                  /* -AV / --waveform: add synthetic waveform video */
 } CoreFlags;
 
 void core_flags_defaults(CoreFlags *c);

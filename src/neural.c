@@ -1,5 +1,6 @@
 #include "neural.h"
 #include "util.h"
+#include "waveform_wrap.h"
 
 #include <ctype.h>
 #include <dirent.h>
@@ -286,6 +287,17 @@ int neural_run(const NeuralOpts *o)
         }
         snprintf(tmp_sc_wav, sizeof(tmp_sc_wav), "%s_mix.wav", tmp_sc_prefix);
         use_wav = tmp_sc_wav;
+        if (o->waveform) {
+            int wrc = waveform_render(use_wav, out_path, o->mute, NULL);
+            if (tmp_list[0]) remove(tmp_list);
+            char fbuf[320];
+            const char *exts[] = { "_mix.wav", "_mix.flac", "_mix.mp3", "_sc.edl" };
+            for (size_t i = 0; i < 4; i++) {
+                snprintf(fbuf, sizeof(fbuf), "%s%s", tmp_sc_prefix, exts[i]);
+                remove(fbuf);
+            }
+            return wrc;
+        }
     }
 
     char cmd[4096], qout[1200];

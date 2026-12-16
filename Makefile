@@ -17,11 +17,13 @@ else
 endif
 
 HAVE_RAYLIB := $(shell pkg-config --exists raylib 2>/dev/null && echo 1 || ([ -f /usr/include/raylib.h ] && echo 1 || echo 0))
+HAVE_FLAC   := $(shell pkg-config --exists flac libpng 2>/dev/null && echo 1 || ([ -f /usr/include/FLAC/all.h ] && echo 1 || echo 0))
 
 SRC = src/util.c src/omicron.c src/analysis.c src/edl.c src/render.c \
       src/library.c src/plan.c src/visual.c src/av_render.c \
       src/compose.c src/edit.c src/slides.c src/gomfont.c \
-      src/flags.c src/title.c src/partition.c src/neural.c src/main.c
+      src/flags.c src/title.c src/partition.c src/neural.c \
+      src/waveform_wrap.c src/main.c
 OBJ = $(SRC:.c=.o)
 BIN = gram
 DADA = dada/dada
@@ -33,10 +35,14 @@ OMICRON = OperatorOmikron/build/omicron
 KOFSUM = OperatorOmikron/build/kofsum
 IMLEARN_CLI = imageLearning/imlearn-cli
 IMLEARN = imageLearning/imlearn
+WAVEFORM = waveform/waveform
 
 SUBMODULE_BINS = $(DADA) $(GENMONTAGE) $(TJ) $(MICHACKA) $(OMICRON) $(KOFSUM) $(IMLEARN_CLI)
 ifeq ($(HAVE_RAYLIB),1)
   SUBMODULE_BINS += $(RAYMONTAGE) $(IMLEARN)
+endif
+ifeq ($(HAVE_FLAC),1)
+  SUBMODULE_BINS += $(WAVEFORM)
 endif
 
 all: $(BIN) $(SUBMODULE_BINS)
@@ -86,6 +92,10 @@ $(IMLEARN): FORCE
 	@test -f imageLearning/Makefile || git submodule update --init -- imageLearning
 	$(MAKE) -C imageLearning CC="$(CC)" gui
 
+$(WAVEFORM): FORCE
+	@test -f waveform/Makefile || git submodule update --init -- waveform
+	$(MAKE) -C waveform CC="$(CC)"
+
 FORCE:
 
 install: all
@@ -104,6 +114,9 @@ install: all
 	fi
 	@if [ -x "$(IMLEARN)" ]; then \
 		install -m 0755 $(IMLEARN) "$(DESTDIR)$(BINDIR)/imlearn"; \
+	fi
+	@if [ -x "$(WAVEFORM)" ]; then \
+		install -m 0755 $(WAVEFORM) "$(DESTDIR)$(BINDIR)/waveform"; \
 	fi
 	@if [ -f tools/gram-yt-music ]; then \
 		install -m 0755 tools/gram-yt-music "$(DESTDIR)$(BINDIR)/gram-yt-music"; \
@@ -127,6 +140,7 @@ uninstall:
 	      "$(DESTDIR)$(BINDIR)/kofsum" \
 	      "$(DESTDIR)$(BINDIR)/imlearn-cli" \
 	      "$(DESTDIR)$(BINDIR)/imlearn" \
+	      "$(DESTDIR)$(BINDIR)/waveform" \
 	      "$(DESTDIR)$(BINDIR)/gram-yt-music"
 	rm -rf "$(DESTDIR)$(DATADIR)"
 
@@ -156,5 +170,6 @@ clean:
 	$(MAKE) -C michacka clean 2>/dev/null || true
 	$(MAKE) -C OperatorOmikron clean 2>/dev/null || true
 	$(MAKE) -C imageLearning clean 2>/dev/null || true
+	$(MAKE) -C waveform clean 2>/dev/null || true
 
 .PHONY: all submodules deps install uninstall test smoke smoke-av demo clean-render clean

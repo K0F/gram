@@ -14,6 +14,7 @@ void core_flags_defaults(CoreFlags *c)
     c->have_seed = 0;
     c->seed = 0;
     c->out = NULL;
+    c->waveform = 0;
 }
 
 /* does arg carry flag `name`, either exactly or with =value attached? */
@@ -132,6 +133,12 @@ int flags_parse(int argc, char **argv, int start,
                 goto fail;
             }
             core->mute = 1;
+        } else if (flag_carry(arg, "-AV", &val) || flag_carry(arg, "--waveform", &val)) {
+            if (val) {
+                fprintf(stderr, "gram: -AV/--waveform takes no value\n");
+                goto fail;
+            }
+            core->waveform = 1;
         } else if (flag_carry(arg, "--w", &val)) {
             if (take_value(argc, argv, &i, "--w", val, &v)) goto fail;
             core->w = atoi(v);

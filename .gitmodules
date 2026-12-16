@@ -16,3 +16,6 @@
 [submodule "imageLearning"]
 	path = imageLearning
 	url = git@github.com:K0F/imageLearning.git
+[submodule "waveform"]
+	path = waveform
+	url = git@github.com:K0F/waveform.git

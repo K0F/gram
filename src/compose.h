@@ -14,6 +14,7 @@ typedef struct {
     int av;
     int neural;
     int neural_split;
+    int waveform;
     char vid_dir[1024];
     char img_dir[1024];
 } ComposeCfg;

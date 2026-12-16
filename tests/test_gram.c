@@ -3,6 +3,7 @@
 #include "library.h"
 #include "edl.h"
 #include "neural.h"
+#include "waveform_wrap.h"
 #include "omicron.h"
 #include "partition.h"
 #include "plan.h"
@@ -523,6 +524,23 @@ static void test_edl_unified(void)
     edl_doc_free(&d);
 }
 
+static void test_waveform_core_flag(void)
+{
+    char bin[512];
+    CHECK(waveform_resolve_bin(NULL, bin, sizeof(bin)) == 1);
+    CHECK(bin[0] != '\0');
+
+    char *argv[] = { "gram", "render", "in0 out5 a.wav", "out.wav", "-AV" };
+    CoreFlags core;
+    core_flags_defaults(&core);
+    char **pos = NULL;
+    int npos = 0;
+    CHECK(flags_parse(5, argv, 2, NULL, 0, NULL, &core, &pos, &npos) == 0);
+    CHECK(core.waveform == 1);
+    CHECK(npos == 2);
+    free(pos);
+}
+
 int main(void)
 {
     test_rng_determinism();
@@ -541,6 +559,7 @@ int main(void)
     test_stream_and_file_io();
     test_neural_helpers();
     test_edl_unified();
+    test_waveform_core_flag();
     if (failures) {
         fprintf(stderr, "%d failure(s)\n", failures);
         return 1;
