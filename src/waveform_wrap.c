@@ -72,7 +72,7 @@ int waveform_render(const char *audio_in, const char *out_mp4, int mute,
     char cmd[6144];
     if (mute) {
         snprintf(cmd, sizeof(cmd),
-                 "ffmpeg -v error -i %s -ar 48000 -ac 2 -f s32le - "
+                 "ffmpeg -nostdin -v error -i %s -ar 48000 -ac 2 -f s32le - "
                  "| %s --raw2 - "
                  "| ffmpeg -v error -y "
                  "-f rawvideo -pix_fmt gray -s 1920x2 -r 25 -i - -an "
@@ -83,7 +83,7 @@ int waveform_render(const char *audio_in, const char *out_mp4, int mute,
                  qin, qbin, qout);
     } else {
         snprintf(cmd, sizeof(cmd),
-                 "ffmpeg -v error -i %s -ar 48000 -ac 2 -f s32le - "
+                 "ffmpeg -nostdin -v error -i %s -ar 48000 -ac 2 -f s32le - "
                  "| %s --raw2 - "
                  "| ffmpeg -v error -y "
                  "-f rawvideo -pix_fmt gray -s 1920x2 -r 25 -i - -i %s "
