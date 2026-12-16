@@ -50,7 +50,12 @@ fragments.
               [--w W] [--h H] [--fps N] [--mute]
     gram partition out.mp4 -p PATTERN | --script F [-i FILE ...] [--unit N]
               [--std] [--edl F] [--mlt F] [--w W] [--h H] [--fps N] [--mute]
-    gram compose <style> [seed] [...same options as plan]
+    gram compose <style> [seed] [...same options as plan] [--neural] [--split]
+    gram neural [out.mp4] [--img DIR | --edl F | -i IMG]
+              [--wav F | --scsynth [--sc-files L] [--sc-author A] [--sc-bpm B]]
+              [--profile day|storm|drift|pulse|rupture] [--size N] [--split]
+              [--hold S] [--dur S] [--fps N] [--seed N] [--mute] [--live]
+              [--morph A.imln B.imln [--t 0.5]]
 
 All commands share a unified table-driven flag parser adhering to standard UNIX conventions:
 

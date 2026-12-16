@@ -4,6 +4,7 @@
 #include "edit.h"
 #include "flags.h"
 #include "library.h"
+#include "neural.h"
 #include "slides.h"
 #include "omicron.h"
 #include "partition.h"
@@ -65,7 +66,12 @@ static void usage(const char *prog)
         "      title over the noise stone, B&W Camera pictures, dense field mix)\n"
         "  compose <style> [seed] [--parts N] [--len S] [--out PREFIX] [--dry-run]\n"
         "          [--engine rng|omicron] [--letters N] [--target R] [--max N] [--av]\n"
-        "      full pipeline: libraries -> plan -> render -> master -> mp4\n"
+        "          [--neural] [--split] [--img DIR]\n"
+        "      full pipeline: libraries -> plan -> render -> master -> mp4 / neural\n"
+        "  neural [out.mp4] [--img DIR | --edl F | -i IMG] [--wav F | --scsynth]\n"
+        "         [--profile P] [--size N] [--split] [--hold S] [--dur S] [--live]\n"
+        "         [--morph A B [--t F]] [--sc-files L] [--sc-author A] [--sc-bpm B]\n"
+        "      SIREN 48x48x3 continuous neural image perception (imageLearning)\n"
         "  title out.mp4 -t 'LINE' [-t ...] [-f FILE] [-s PX] [-d SECS] [--stone FILE]\n"
         "       [--w W] [--h H] [--fps N] [--mute]\n"
         "      Gomotor title card: white text on black (or a greyscale --stone)\n"
@@ -165,6 +171,17 @@ static void help_cmd(const char *cmd)
             "                      [--std] [--edl F] [--mlt F] [--w W] [--h H] [--fps N] [--mute]\n\n"
             "Transport DSL crosscut language (open/jf/jb/pf/x/H) across video sources.\n"
             "Supports script from file or stdin (--script -).\n");
+    } else if (strcmp(cmd, "neural") == 0) {
+        fprintf(stderr,
+            "usage: gram neural [out.mp4] [--img DIR | --edl F | -i IMG]\n"
+            "                   [--wav F | --scsynth [--sc-files L] [--sc-author A] [--sc-bpm B]]\n"
+            "                   [--profile day|storm|drift|pulse|rupture]\n"
+            "                   [--size N] [--h OUT_PX] [--fps N] [--dur S] [--hold S]\n"
+            "                   [--split] [--seed N] [--max N] [--mute] [--live]\n"
+            "                   [--morph A.imln B.imln [--t 0.5]]\n\n"
+            "Continuous SIREN 48x48x3 neural image perception via imageLearning.\n"
+            "Photos dissolve and crystallize through a single 34 KB sinusoidal network\n"
+            "driven by the WAV RMS/onset/bass envelope (or SuperCollider --scsynth).\n");
     } else {
         usage("gram");
     }
@@ -466,6 +483,26 @@ static void plan_prepare(PlanCfg *cfg, ComposeCfg *cc)
     }
 }
 
+static const char *resolve_img_dir_opt(const char *flag)
+{
+    if (flag && flag[0]) return flag;
+    const char *e = getenv("GRAM_IMG");
+    if (e && e[0]) return e;
+    static GramConf conf = { 0 };
+    static int loaded = 0;
+    if (!loaded) { conf_load(&conf); loaded = 1; }
+    if (conf.img[0] && access(conf.img, R_OK) == 0) return conf.img;
+    static char fallback[1024];
+    const char *home = getenv("HOME");
+    if (home) {
+        snprintf(fallback, sizeof(fallback), "%s/phone-DCIM/Camera", home);
+        if (access(fallback, R_OK) == 0) return fallback;
+        snprintf(fallback, sizeof(fallback), "%s/Dcim", home);
+        if (access(fallback, R_OK) == 0) return fallback;
+    }
+    return NULL;
+}
+
 static int cmd_plan_or_compose(int argc, char **argv, int do_compose)
 {
     ComposeCfg cc;
@@ -473,6 +510,7 @@ static int cmd_plan_or_compose(int argc, char **argv, int do_compose)
     plan_cfg_defaults(&cc.plan);
     cc.plan.style = ST_DAY;
     cc.plan.engine = PLAN_ENGINE_RNG;
+    const char *img_flag = NULL;
 
     FlagSpec tbl[] = {
         { "--parts",    FLAG_INT,   &cc.plan.parts,           NULL,      0 },
@@ -482,12 +520,15 @@ static int cmd_plan_or_compose(int argc, char **argv, int do_compose)
         { "--target",   FLAG_CALL,  NULL,                     h_target,  0 },
         { "--dry-run",  FLAG_BOOL,  &cc.plan.dry_run,         NULL,      0 },
         { "--av",       FLAG_BOOL,  &cc.av,                   NULL,      0 },
+        { "--neural",   FLAG_BOOL,  &cc.neural,               NULL,      0 },
+        { "--split",    FLAG_BOOL,  &cc.neural_split,         NULL,      0 },
+        { "--img",      FLAG_STR,   &img_flag,                NULL,      0 },
     };
     CoreFlags core;
     core_flags_defaults(&core);
     char **pos = NULL;
     int npos = 0;
-    int r = flags_parse(argc, argv, 2, tbl, 7, &cc, &core, &pos, &npos);
+    int r = flags_parse(argc, argv, 2, tbl, 10, &cc, &core, &pos, &npos);
     if (r == -2) { help_cmd(do_compose ? "compose" : "plan"); free_pos(pos); return 0; }
     if (r < 0) { free_pos(pos); return 1; }
 
@@ -511,6 +552,10 @@ static int cmd_plan_or_compose(int argc, char **argv, int do_compose)
     if (core.have_seed) { cc.plan.seed = core.seed; cc.plan.have_seed = 1; }
 
     plan_prepare(&cc.plan, &cc);
+    if (cc.neural) {
+        const char *id = resolve_img_dir_opt(img_flag);
+        if (id) snprintf(cc.img_dir, sizeof(cc.img_dir), "%s", id);
+    }
 
     if (do_compose)
         return compose_run(&cc);
@@ -910,6 +955,79 @@ static int cmd_partition(int argc, char **argv)
     return rc != 0;
 }
 
+static int cmd_neural(int argc, char **argv)
+{
+    NeuralOpts o;
+    neural_opts_defaults(&o);
+    const char *img_dir = NULL;
+    int morph_flag = 0;
+
+    FlagSpec tbl[] = {
+        { "--img",       FLAG_STR,   &img_dir,       NULL, 0 },
+        { "--edl",       FLAG_STR,   &o.edl_path,    NULL, 0 },
+        { "-i",          FLAG_STR,   &o.single_img,  NULL, 0 },
+        { "--wav",       FLAG_STR,   &o.wav_path,    NULL, 0 },
+        { "--profile",   FLAG_STR,   &o.profile,     NULL, 0 },
+        { "--size",      FLAG_INT,   &o.size,        NULL, 0 },
+        { "--out-size",  FLAG_INT,   &o.out_size,    NULL, 0 },
+        { "--split",     FLAG_BOOL,  &o.split,       NULL, 0 },
+        { "--hold",      FLAG_FLOAT, &o.hold,        NULL, 0 },
+        { "--dur",       FLAG_FLOAT, &o.dur,         NULL, 0 },
+        { "--len",       FLAG_FLOAT, &o.dur,         NULL, 0 },
+        { "--live",      FLAG_BOOL,  &o.live,        NULL, 0 },
+        { "--morph",     FLAG_BOOL,  &morph_flag,    NULL, 0 },
+        { "--t",         FLAG_FLOAT, &o.morph_t,     NULL, 0 },
+        { "--scsynth",   FLAG_BOOL,  &o.scsynth,     NULL, 0 },
+        { "--sc-dir",    FLAG_STR,   &o.sc_dir,      NULL, 0 },
+        { "--sc-author", FLAG_STR,   &o.sc_author,   NULL, 0 },
+        { "--sc-files",  FLAG_STR,   &o.sc_files,    NULL, 0 },
+        { "--sc-list",   FLAG_STR,   &o.sc_list,     NULL, 0 },
+        { "--sc-bpm",    FLAG_FLOAT, &o.sc_bpm,      NULL, 0 },
+    };
+    CoreFlags core;
+    core_flags_defaults(&core);
+    char **pos = NULL;
+    int npos = 0;
+    int r = flags_parse(argc, argv, 2, tbl, (int)(sizeof(tbl) / sizeof(tbl[0])),
+                        &o, &core, &pos, &npos);
+    if (r == -2) { help_cmd("neural"); free_pos(pos); return 0; }
+    if (r < 0) { free_pos(pos); return 1; }
+
+    if (o.sc_files || o.sc_list) o.scsynth = 1;
+    if (core.h > 0) o.out_size = core.h;
+    if (core.fps > 0) o.fps = core.fps;
+    if (core.max > 0) o.max_imgs = (int)core.max;
+    o.mute = core.mute;
+    if (core.have_seed) { o.seed = core.seed; o.have_seed = 1; }
+
+    if (morph_flag) {
+        if (npos >= 3 && !core.out) {
+            o.out_path = pos[0];
+            o.morph_a = pos[1];
+            o.morph_b = pos[2];
+        } else if (npos >= 2) {
+            o.out_path = core.out ? core.out : "morph.png";
+            o.morph_a = pos[0];
+            o.morph_b = pos[1];
+        } else {
+            fprintf(stderr, "gram neural --morph requires two .imln files\n");
+            free_pos(pos);
+            return 1;
+        }
+    } else if (o.live) {
+        if (!o.single_img && npos > 0) o.single_img = pos[0];
+    } else {
+        o.out_path = core.out ? core.out : (npos > 0 ? pos[0] : "gram_neural.mp4");
+        if (!o.edl_path && !o.single_img) {
+            o.img_dir = resolve_img_dir_opt(img_dir);
+        }
+    }
+
+    int rc = neural_run(&o);
+    free_pos(pos);
+    return rc;
+}
+
 int main(int argc, char **argv)
 {
     setvbuf(stdout, NULL, _IOLBF, 0);
@@ -932,6 +1050,7 @@ int main(int argc, char **argv)
     if (strcmp(argv[1], "dada") == 0) return cmd_dada(argc, argv);
     if (strcmp(argv[1], "title") == 0) return cmd_title(argc, argv);
     if (strcmp(argv[1], "partition") == 0) return cmd_partition(argc, argv);
+    if (strcmp(argv[1], "neural") == 0) return cmd_neural(argc, argv);
     usage(argv[0]);
     return 1;
 }

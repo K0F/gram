@@ -1,6 +1,7 @@
 #include "compose.h"
 
 #include "av_render.h"
+#include "neural.h"
 #include "render.h"
 #include "util.h"
 
@@ -162,6 +163,40 @@ int compose_run(ComposeCfg *cc)
         printf("Done! Parts: %s_partNN.wav\nReproduce with: gram compose %s %llu --engine %s\n",
                cfg->out_prefix, st->name, (unsigned long long)cfg->seed,
                cfg->engine == PLAN_ENGINE_OMICRON ? "omicron" : "rng");
+    }
+
+    if (cc->neural) {
+        char mix_wav[700], neural_mp4[700];
+        snprintf(mix_wav, sizeof(mix_wav), "%s_mix.wav", cfg->out_prefix);
+        snprintf(neural_mp4, sizeof(neural_mp4), "%s_neural.mp4", cfg->out_prefix);
+        if (cfg->parts > 1) {
+            char wlist[700], qlist[760], cmd[4096];
+            snprintf(wlist, sizeof(wlist), "%s_wav_concat.txt", cfg->out_prefix);
+            FILE *wp = fopen(wlist, "w");
+            if (!wp) die("cannot write %s", wlist);
+            for (int i = 0; i < cfg->parts; i++)
+                fprintf(wp, "file '%s_part%02d.wav'\n", cfg->out_prefix, i + 1);
+            fclose(wp);
+            sh_quote(qlist, sizeof(qlist), wlist);
+            snprintf(cmd, sizeof(cmd),
+                     "ffmpeg -v error -y -f concat -safe 0 -i %s -c copy \"%s\"",
+                     qlist, mix_wav);
+            if (system(cmd) != 0) die("wav concat for neural failed");
+            unlink(wlist);
+        } else {
+            snprintf(mix_wav, sizeof(mix_wav), "%s_part01.wav", cfg->out_prefix);
+        }
+        NeuralOpts no;
+        neural_opts_defaults(&no);
+        no.out_path = neural_mp4;
+        no.wav_path = mix_wav;
+        no.img_dir = cc->img_dir[0] ? cc->img_dir : NULL;
+        no.profile = (strcmp(st->name, "strata") == 0) ? "storm" : st->name;
+        no.split = cc->neural_split;
+        no.seed = cfg->seed;
+        no.have_seed = 1;
+        if (neural_run(&no) != 0) die("compose: neural stream failed");
+        printf("Neural output: %s\n", neural_mp4);
     }
 
     plan_free(cfg, &res);

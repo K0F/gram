@@ -21,7 +21,7 @@ HAVE_RAYLIB := $(shell pkg-config --exists raylib 2>/dev/null && echo 1 || ([ -f
 SRC = src/util.c src/omicron.c src/analysis.c src/render.c \
       src/library.c src/plan.c src/visual.c src/av_render.c \
       src/compose.c src/edit.c src/slides.c src/gomfont.c \
-      src/flags.c src/title.c src/partition.c src/main.c
+      src/flags.c src/title.c src/partition.c src/neural.c src/main.c
 OBJ = $(SRC:.c=.o)
 BIN = gram
 DADA = dada/dada
@@ -31,10 +31,12 @@ TJ = tj/tj
 MICHACKA = michacka/michacka
 OMICRON = OperatorOmikron/build/omicron
 KOFSUM = OperatorOmikron/build/kofsum
+IMLEARN_CLI = imageLearning/imlearn-cli
+IMLEARN = imageLearning/imlearn
 
-SUBMODULE_BINS = $(DADA) $(GENMONTAGE) $(TJ) $(MICHACKA) $(OMICRON) $(KOFSUM)
+SUBMODULE_BINS = $(DADA) $(GENMONTAGE) $(TJ) $(MICHACKA) $(OMICRON) $(KOFSUM) $(IMLEARN_CLI)
 ifeq ($(HAVE_RAYLIB),1)
-  SUBMODULE_BINS += $(RAYMONTAGE)
+  SUBMODULE_BINS += $(RAYMONTAGE) $(IMLEARN)
 endif
 
 all: $(BIN) $(SUBMODULE_BINS)
@@ -76,6 +78,14 @@ $(OMICRON) $(KOFSUM):
 	@test -f OperatorOmikron/Makefile || git submodule update --init -- OperatorOmikron
 	$(MAKE) -C OperatorOmikron CC="$(CC)" build
 
+$(IMLEARN_CLI):
+	@test -f imageLearning/Makefile || git submodule update --init -- imageLearning
+	$(MAKE) -C imageLearning CC="$(CC)" cli
+
+$(IMLEARN):
+	@test -f imageLearning/Makefile || git submodule update --init -- imageLearning
+	$(MAKE) -C imageLearning CC="$(CC)" gui
+
 install: all
 	install -d "$(DESTDIR)$(BINDIR)"
 	install -d "$(DESTDIR)$(DATADIR)"
@@ -86,8 +96,12 @@ install: all
 	install -m 0755 $(MICHACKA) "$(DESTDIR)$(BINDIR)/michacka"
 	install -m 0755 $(OMICRON) "$(DESTDIR)$(BINDIR)/omicron"
 	install -m 0755 $(KOFSUM) "$(DESTDIR)$(BINDIR)/kofsum"
+	install -m 0755 $(IMLEARN_CLI) "$(DESTDIR)$(BINDIR)/imlearn-cli"
 	@if [ -x "$(RAYMONTAGE)" ]; then \
 		install -m 0755 $(RAYMONTAGE) "$(DESTDIR)$(BINDIR)/raymontage"; \
+	fi
+	@if [ -x "$(IMLEARN)" ]; then \
+		install -m 0755 $(IMLEARN) "$(DESTDIR)$(BINDIR)/imlearn"; \
 	fi
 	@if [ -f tools/gram-yt-music ]; then \
 		install -m 0755 tools/gram-yt-music "$(DESTDIR)$(BINDIR)/gram-yt-music"; \
@@ -109,6 +123,8 @@ uninstall:
 	      "$(DESTDIR)$(BINDIR)/michacka" \
 	      "$(DESTDIR)$(BINDIR)/omicron" \
 	      "$(DESTDIR)$(BINDIR)/kofsum" \
+	      "$(DESTDIR)$(BINDIR)/imlearn-cli" \
+	      "$(DESTDIR)$(BINDIR)/imlearn" \
 	      "$(DESTDIR)$(BINDIR)/gram-yt-music"
 	rm -rf "$(DESTDIR)$(DATADIR)"
 
@@ -137,5 +153,6 @@ clean:
 	$(MAKE) -C tj clean 2>/dev/null || true
 	$(MAKE) -C michacka clean 2>/dev/null || true
 	$(MAKE) -C OperatorOmikron clean 2>/dev/null || true
+	$(MAKE) -C imageLearning clean 2>/dev/null || true
 
 .PHONY: all submodules deps install uninstall test smoke smoke-av demo clean-render clean

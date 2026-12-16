@@ -12,7 +12,10 @@
 typedef struct {
     PlanCfg plan;
     int av;
+    int neural;
+    int neural_split;
     char vid_dir[1024];
+    char img_dir[1024];
 } ComposeCfg;
 
 /* library dirs come from plan_prepare (env/config, die on missing keys) */

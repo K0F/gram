@@ -1,6 +1,7 @@
 #include "analysis.h"
 #include "edit.h"
 #include "library.h"
+#include "neural.h"
 #include "omicron.h"
 #include "partition.h"
 #include "plan.h"
@@ -416,6 +417,38 @@ static void test_stream_and_file_io(void)
     remove(tmp);
 }
 
+static void test_neural_helpers(void)
+{
+    NeuralOpts o;
+    neural_opts_defaults(&o);
+    CHECK(strcmp(o.profile, "day") == 0);
+    CHECK(o.size == 256);
+    CHECK(o.out_size == 576);
+    CHECK(o.fps == 25);
+
+    char bin[512];
+    CHECK(neural_resolve_bin(NULL, NULL, "imageLearning/imlearn-cli",
+                             "src/imageLearning/imlearn-cli", "imlearn-cli",
+                             bin, sizeof(bin)) == 1);
+    CHECK(bin[0] != '\0');
+
+    const char *dir = "/tmp/gram_test_neural_imgs";
+    const char *list = "/tmp/gram_test_neural_list.txt";
+    CHECK(system("mkdir -p /tmp/gram_test_neural_imgs && touch /tmp/gram_test_neural_imgs/a.png /tmp/gram_test_neural_imgs/b.jpg /tmp/gram_test_neural_imgs/c.txt") == 0);
+    int n = neural_write_image_list(dir, 0, 42, list);
+    CHECK(n == 2);
+    char *txt = read_file_all(list, NULL);
+    CHECK(txt != NULL);
+    if (txt) {
+        CHECK(strstr(txt, "a.png") != NULL);
+        CHECK(strstr(txt, "b.jpg") != NULL);
+        CHECK(strstr(txt, "c.txt") == NULL);
+        free(txt);
+    }
+    remove(list);
+    (void)system("rm -rf /tmp/gram_test_neural_imgs");
+}
+
 int main(void)
 {
     test_rng_determinism();
@@ -432,6 +465,7 @@ int main(void)
     test_title_fit();
     test_flags_dashdash_and_long();
     test_stream_and_file_io();
+    test_neural_helpers();
     if (failures) {
         fprintf(stderr, "%d failure(s)\n", failures);
         return 1;

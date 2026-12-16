@@ -13,3 +13,6 @@
 [submodule "genmontage"]
 	path = genmontage
 	url = git@github.com:K0F/genmontage.git
+[submodule "imageLearning"]
+	path = imageLearning
+	url = git@github.com:K0F/imageLearning.git
